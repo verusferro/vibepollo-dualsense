@@ -168,6 +168,7 @@ export function getConfigSelectOptions(
         windows: [
           'x360',
           'ds4',
+          'ds5',
           'vhf',
           'vhf_xbox',
           'vhf_xbox_one',

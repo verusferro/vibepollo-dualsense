@@ -22,6 +22,7 @@ extern "C" {
 
 // local includes
 #include "config.h"
+#include "controller_diagnostics.h"
 #include "globals.h"
 #include "input.h"
 #include "logging.h"
@@ -155,6 +156,7 @@ namespace input {
         gamepad_state {},
         back_timeout_id {},
         id {-1},
+        extended_emulation_mode {0xFF},
         back_button_state {button_state_e::NONE} {
     }
 
@@ -171,6 +173,7 @@ namespace input {
     thread_pool_util::ThreadPool::task_id_t back_timeout_id;
 
     int id;
+    std::uint8_t extended_emulation_mode;
 
     // When emulating the HOME button, we may need to artificially release the back button.
     // Afterwards, the gamepad state on sunshine won't match the state on Moonlight.
@@ -190,6 +193,7 @@ namespace input {
       gamepad.id = -1;
     }
     gamepad.gamepad_state = {};
+    gamepad.extended_emulation_mode = 0xFF;
     gamepad.back_button_state = button_state_e::NONE;
   }
 
@@ -418,7 +422,7 @@ namespace input {
       << "--begin controller packet--"sv << std::endl
       << "controllerNumber ["sv << packet->controllerNumber << ']' << std::endl
       << "activeGamepadMask ["sv << util::hex(packet->activeGamepadMask).to_string_view() << ']' << std::endl
-      << "buttonFlags ["sv << util::hex((uint32_t) packet->buttonFlags | (packet->buttonFlags2 << 16)).to_string_view() << ']' << std::endl
+      << "buttonFlags ["sv << util::hex(static_cast<std::uint32_t>(static_cast<std::uint16_t>(packet->buttonFlags)) | (static_cast<std::uint32_t>(static_cast<std::uint16_t>(packet->buttonFlags2)) << 16)).to_string_view() << ']' << std::endl
       << "leftTrigger ["sv << util::hex(packet->leftTrigger).to_string_view() << ']' << std::endl
       << "rightTrigger ["sv << util::hex(packet->rightTrigger).to_string_view() << ']' << std::endl
       << "leftStickX ["sv << packet->leftStickX << ']' << std::endl
@@ -1071,29 +1075,92 @@ namespace input {
       return;
     }
 
-    if (input->gamepads[packet->controllerNumber].id >= 0) {
+    auto controller_type = packet->type;
+    auto capabilities = util::endian::little(packet->capabilities);
+    const auto is_extended = (capabilities & platf::LI_CCAP_EXTENDED_EMULATION_MASK) == platf::LI_CCAP_EXTENDED_EMULATION_MAGIC;
+    std::uint8_t requested = 0;
+    std::uint8_t accepted = 0;
+    if (is_extended) {
+      const auto requested_mode = capabilities & platf::LI_CCAP_EXTENDED_EMULATION_MODE_MASK;
+      requested = static_cast<std::uint8_t>(requested_mode >> 8);
+      if (requested < 1 || requested > 3) {
+        requested = packet->type == LI_CTYPE_PS ? 2 : 1;
+      }
+      switch (requested_mode) {
+        case platf::LI_CCAP_EXTENDED_EMULATION_XBOX:
+          controller_type = LI_CTYPE_XBOX;
+          break;
+        case platf::LI_CCAP_EXTENDED_EMULATION_DS4:
+          controller_type = platf::LI_CTYPE_PS4_EXTENDED;
+          break;
+        case platf::LI_CCAP_EXTENDED_EMULATION_DS5:
+          controller_type = platf::LI_CTYPE_PS5_EXTENDED;
+          break;
+        default:
+          break;
+      }
+      capabilities &= ~platf::LI_CCAP_EXTENDED_EMULATION_MASK;
+      accepted = requested;
+      if (config::input.gamepad == "x360"sv) accepted = 1;
+      else if (config::input.gamepad == "ds4"sv) accepted = 2;
+      else if (config::input.gamepad == "ds5"sv) accepted = 3;
+      else if (config::input.gamepad == "auto"sv && requested == 2 && config::input.ds4_client_profile == "x360"sv) accepted = 1;
+      controller_type = accepted == 1 ? static_cast<std::uint8_t>(LI_CTYPE_XBOX) :
+        (accepted == 2 ? platf::LI_CTYPE_PS4_EXTENDED : platf::LI_CTYPE_PS5_EXTENDED);
+      BOOST_LOG(info) << "Apollo Extended emulation request: player "sv
+                      << static_cast<int>(packet->controllerNumber) << ", requested "sv
+                      << static_cast<int>(requested) << ", accepted "sv
+                      << static_cast<int>(accepted) << ", host setting "sv << config::input.gamepad;
+    } else if (input->gamepads[packet->controllerNumber].id >= 0) {
       BOOST_LOG(warning) << "ControllerNumber already allocated ["sv << packet->controllerNumber << ']';
       return;
     }
 
     platf::gamepad_arrival_t arrival {
-      packet->type,
-      util::endian::little(packet->capabilities),
+      controller_type,
+      capabilities,
       util::endian::little(packet->supportedButtonFlags),
     };
 
-    auto id = alloc_id(gamepadMask);
-    if (id < 0) {
+    auto &gamepad = input->gamepads[packet->controllerNumber];
+    std::uint8_t status = 0;
+    auto id = gamepad.id;
+    if (is_extended && id >= 0 && gamepad.extended_emulation_mode != accepted) {
+      task_pool.cancel(gamepad.back_timeout_id);
+      gamepad.back_timeout_id = {};
+      gamepad.back_button_state = button_state_e::NONE;
+      gamepad.gamepad_state = {};
+      platf::gamepad_update(platf_input, id, platf::gamepad_state_t {});
+      platf::free_gamepad(platf_input, id);
+    } else if (is_extended && id >= 0) {
+      if (input->feedback_queue) {
+        input->feedback_queue->raise(platf::gamepad_feedback_msg_t::make_extended_emulation_ack(
+          packet->controllerNumber, requested, accepted, 0));
+      }
       return;
+    } else {
+      id = alloc_id(gamepadMask);
     }
 
-    // Allocate a new gamepad
-    if (platf::alloc_gamepad(platf_input, {id, packet->controllerNumber}, arrival, input->feedback_queue)) {
-      free_id(gamepadMask, id);
-      return;
+    if (id < 0 || platf::alloc_gamepad(platf_input, {id, packet->controllerNumber}, arrival, input->feedback_queue)) {
+      status = 1;
+      if (id >= 0) free_id(gamepadMask, id);
+      gamepad.id = -1;
+      gamepad.extended_emulation_mode = 0xFF;
+    } else {
+      gamepad.id = id;
+      gamepad.extended_emulation_mode = is_extended ? accepted : 0xFF;
+      if (is_extended) {
+        BOOST_LOG(info) << "Apollo Extended replaced virtual controller for player "sv
+                        << static_cast<int>(packet->controllerNumber) << " with mode "sv
+                        << static_cast<int>(accepted);
+      }
     }
 
-    input->gamepads[packet->controllerNumber].id = id;
+    if (is_extended && input->feedback_queue) {
+      input->feedback_queue->raise(platf::gamepad_feedback_msg_t::make_extended_emulation_ack(
+        packet->controllerNumber, requested, accepted, status));
+    }
   }
 
   /**
@@ -1384,6 +1451,11 @@ namespace input {
       packet->rightStickX,
       packet->rightStickY
     };
+
+    controller_diagnostics::record_client_packet(
+      gamepad_state.buttonFlags, packet->leftTrigger, packet->rightTrigger,
+      packet->leftStickX, packet->leftStickY,
+      packet->rightStickX, packet->rightStickY);
 
     auto bf_new = gamepad_state.buttonFlags;
     switch (gamepad.back_button_state) {

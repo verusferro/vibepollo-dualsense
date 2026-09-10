@@ -556,6 +556,9 @@ if ($Action -eq "install") {
         -Description "Adding firewall rules" `
         -Emoji "???"
     Write-Information ""
+    & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $RootDir "scripts\dualsense-runtime.ps1") -Action Install
+    if ($LASTEXITCODE -ne 0) { throw "Native DualSense dependency installation failed ($LASTEXITCODE)." }
+
 
     # 4. Install service
     $currentStep++
@@ -637,6 +640,9 @@ if ($Action -eq "install") {
         -Description "Removing Windows Service" `
         -Emoji "?"
     Write-Information ""
+    & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $RootDir "scripts\dualsense-runtime.ps1") -Action Uninstall
+    if ($LASTEXITCODE -ne 0) { throw "Native DualSense dependency removal failed ($LASTEXITCODE)." }
+
 
     # 3. Restore NVIDIA preferences
     $currentStep++

@@ -92,3 +92,6 @@
 	path = third-party/libvirtualgamepad
 	url = https://github.com/Nonary/libvirtualgamepad.git
 	branch = main
+[submodule "third-party/libvirtualhid"]
+	path = third-party/libvirtualhid
+	url = https://github.com/Taveszfito/libvirtualhid.git

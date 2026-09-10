@@ -64,6 +64,27 @@ endif()
 
 # ViGEmBus installer is no longer bundled or managed by the installer
 
+# Native DualSense uses the donor's exact modified VIIPER and signed USBip pair.
+set(DUALSENSE_RUNTIME_DIR "${CMAKE_SOURCE_DIR}/third-party/windows-dualsense-runtime")
+foreach(_runtime_pair
+        "viiper.exe|90254e1352bff7607dbee0819f0750032f76c52cd9bf54150d21267224ba8f7a"
+        "USBip-0.9.7.7-x64.exe|51620fa5f9f8be5932bc9d786deee557ce06d5407a99cab490dcfac71f185fea")
+    string(REPLACE "|" ";" _runtime_parts "${_runtime_pair}")
+    list(GET _runtime_parts 0 _runtime_name)
+    list(GET _runtime_parts 1 _runtime_expected_hash)
+    file(SHA256 "${DUALSENSE_RUNTIME_DIR}/${_runtime_name}" _runtime_hash)
+    if(NOT _runtime_hash STREQUAL _runtime_expected_hash)
+        message(FATAL_ERROR "Native DualSense runtime checksum mismatch: ${_runtime_name}")
+    endif()
+endforeach()
+install(FILES "${DUALSENSE_RUNTIME_DIR}/viiper.exe"
+        "${DUALSENSE_RUNTIME_DIR}/VIIPER-LICENSES.txt"
+        "${DUALSENSE_RUNTIME_DIR}/USBIP-LICENSE.txt"
+        "${DUALSENSE_RUNTIME_DIR}/SHA256SUMS.txt"
+        DESTINATION "tools/viiper" COMPONENT application)
+install(FILES "${DUALSENSE_RUNTIME_DIR}/USBip-0.9.7.7-x64.exe"
+        DESTINATION "scripts" COMPONENT assets)
+
 # Adding tools
 install(TARGETS dxgi-info RUNTIME DESTINATION "tools" COMPONENT dxgi)
 install(TARGETS audio-info RUNTIME DESTINATION "tools" COMPONENT audio)

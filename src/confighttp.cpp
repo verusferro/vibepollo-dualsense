@@ -46,6 +46,7 @@
 #endif
 // local includes
 #include "config.h"
+#include "controller_diagnostics.h"
 #include "confighttp.h"
 #include "crypto.h"
 #include "file_handler.h"
@@ -105,6 +106,7 @@
 #include "uuid.h"
 
 #ifdef _WIN32
+  #include "platform/windows/dualsense_audio.h"
   #include "platform/windows/utils.h"
 #endif
 
@@ -4642,6 +4644,110 @@ namespace confighttp {
     }
   }
 #endif
+  void getControllerDiagnostics(resp_https_t response, req_https_t request) {
+    if (!authenticate(response, request)) {
+      return;
+    }
+
+    const auto now = controller_diagnostics::now_ms();
+    const auto age = [now](std::int64_t timestamp) -> std::int64_t {
+      return timestamp == 0 ? -1 : std::max<std::int64_t>(0, now - timestamp);
+    };
+    nlohmann::json result {
+      {"client_packets", controller_diagnostics::client_packets.load()},
+      {"client_packet_age_ms", age(controller_diagnostics::last_client_packet_ms.load())},
+      {"buttons", controller_diagnostics::last_buttons.load()},
+      {"left_trigger", controller_diagnostics::last_left_trigger.load()},
+      {"right_trigger", controller_diagnostics::last_right_trigger.load()},
+      {"left_x", controller_diagnostics::last_left_x.load()},
+      {"left_y", controller_diagnostics::last_left_y.load()},
+      {"right_x", controller_diagnostics::last_right_x.load()},
+      {"right_y", controller_diagnostics::last_right_y.load()},
+      {"submit_attempts", controller_diagnostics::state_submit_attempts.load()},
+      {"submit_successes", controller_diagnostics::state_submit_successes.load()},
+      {"submit_failures", controller_diagnostics::state_submit_failures.load()},
+      {"submit_age_ms", age(controller_diagnostics::last_state_submit_ms.load())},
+      {"submit_failure_age_ms", age(controller_diagnostics::last_state_submit_failure_ms.load())},
+      {"output_reports", controller_diagnostics::output_reports.load()},
+      {"output_report_age_ms", age(controller_diagnostics::last_output_report_ms.load())},
+      {"device_creates", controller_diagnostics::device_creates.load()},
+      {"device_closes", controller_diagnostics::device_closes.load()},
+      {"device_present", controller_diagnostics::device_present.load()},
+      {"dualsense_audio_active", controller_diagnostics::dualsense_audio_capture_active.load()},
+      {"dualsense_audio_capture_starts", controller_diagnostics::dualsense_audio_capture_starts.load()},
+      {"dualsense_audio_capture_failures", controller_diagnostics::dualsense_audio_capture_failures.load()},
+      {"dualsense_audio_packets_captured", controller_diagnostics::dualsense_audio_packets_captured.load()},
+      {"dualsense_audio_packets_sent", controller_diagnostics::dualsense_audio_packets_sent.load()},
+      {"dualsense_audio_packets_dropped", controller_diagnostics::dualsense_audio_packets_dropped.load()},
+      {"dualsense_audio_packet_age_ms", age(controller_diagnostics::last_dualsense_audio_packet_ms.load())},
+      {"microphone_driver_checked", controller_diagnostics::microphone_driver_checked.load()},
+      {"microphone_driver_found", controller_diagnostics::microphone_driver_found.load()},
+      {"microphone_stream_active", controller_diagnostics::microphone_stream_active.load()},
+      {"microphone_packets_received", controller_diagnostics::microphone_packets_received.load()},
+      {"microphone_frames_written", controller_diagnostics::microphone_frames_written.load()},
+      {"microphone_decode_errors", controller_diagnostics::microphone_decode_errors.load()},
+      {"microphone_packet_age_ms", age(controller_diagnostics::last_microphone_packet_ms.load())},
+      {"microphone_level_percent", controller_diagnostics::microphone_level_millipercent.load() / 1000.0},
+      {"microphone_monitor_enabled", controller_diagnostics::microphone_monitor_enabled.load()},
+      {"microphone_monitor_active", controller_diagnostics::microphone_monitor_active.load()}
+    };
+#ifdef _WIN32
+    const auto endpoint = platf::dualsense_audio::endpoint_info();
+    result["dualsense_audio_endpoint_present"] = endpoint.present;
+    result["dualsense_audio_endpoint_quad"] = endpoint.quadraphonic;
+    result["dualsense_audio_endpoint_id"] = endpoint.id;
+    result["dualsense_audio_endpoint_name"] = endpoint.name;
+    result["dualsense_audio_mirror_active"] = platf::dualsense_audio::system_audio_mirror_active();
+    result["dualsense_audio_mirror_result"] = platf::dualsense_audio::system_audio_mirror_result();
+#else
+    result["dualsense_audio_endpoint_present"] = false;
+    result["dualsense_audio_endpoint_quad"] = false;
+    result["dualsense_audio_mirror_active"] = false;
+    result["dualsense_audio_mirror_result"] = -100;
+#endif
+    send_response(response, result);
+  }
+
+  void controlDualSenseAudio(resp_https_t response, req_https_t request) {
+    if (!validateContentType(response, request, "application/json") || !authenticate(response, request)) {
+      return;
+    }
+
+    print_req(request);
+    std::stringstream content;
+    content << request->content.rdbuf();
+    try {
+      const auto input = nlohmann::json::parse(content);
+      const auto action = input.value("action", "");
+      int result = -100;
+#ifdef _WIN32
+      if (action == "tone") {
+        const auto channel = input.value("channel", -2);
+        const auto duration_ms = input.value("duration_ms", 1200U);
+        result = platf::dualsense_audio::play_test_tone(channel, duration_ms);
+      } else if (action == "mirror") {
+        result = platf::dualsense_audio::set_system_audio_mirror(input.value("enabled", false));
+      } else if (action == "reset") {
+        result = platf::dualsense_audio::restart_endpoint();
+      } else if (action == "microphone-monitor") {
+        controller_diagnostics::microphone_monitor_enabled = input.value("enabled", false);
+        if (!controller_diagnostics::microphone_monitor_enabled.load()) {
+          controller_diagnostics::microphone_monitor_active = false;
+        }
+        result = 0;
+      } else {
+        bad_request(response, request, "Unknown DualSense audio action");
+        return;
+      }
+#else
+      (void) action;
+#endif
+      send_response(response, {{"status", result == 0}, {"result", result}});
+    } catch (const std::exception &error) {
+      BOOST_LOG(warning) << "DualSenseAudioControl: " << error.what();
+      bad_request(response, request, error.what());
+    }
+  }
 
   /**
    * @brief Get the logs from the log file.
@@ -6135,6 +6241,8 @@ namespace confighttp {
     register_api_route("^/api/otp$", "POST", getOTP);
     register_api_route("^/api/apps$", "GET", getApps);
     register_api_route("^/api/logs$", "GET", getLogs);
+    register_api_route("^/api/controller-diagnostics$", "GET", getControllerDiagnostics);
+    register_api_route("^/api/controller-diagnostics/dualsense-audio$", "POST", controlDualSenseAudio);
     register_api_route("^/api/browse$", "GET", browseDirectory);
     register_api_route("^/api/csrf-token$", "GET", getCSRFToken);
     register_api_route("^/api/apps$", "POST", saveApp);

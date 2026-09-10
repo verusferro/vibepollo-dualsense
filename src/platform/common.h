@@ -105,6 +105,7 @@ namespace platf {
     set_rgb_led,  ///< Set RGB LED
     set_adaptive_triggers,  ///< Set adaptive triggers
     haptics_pcm,  ///< 5 ms of 48 kHz S16LE stereo actuator samples
+    extended_emulation_ack,  ///< Apollo Extended controller negotiation response
   };
 
   struct gamepad_feedback_msg_t {
@@ -149,6 +150,14 @@ namespace platf {
       return msg;
     }
 
+    static gamepad_feedback_msg_t make_extended_emulation_ack(std::uint16_t id, std::uint8_t requested, std::uint8_t accepted, std::uint8_t status) {
+      gamepad_feedback_msg_t msg;
+      msg.type = gamepad_feedback_e::extended_emulation_ack;
+      msg.id = id;
+      msg.data.extended_emulation = {requested, accepted, status};
+      return msg;
+    }
+
     gamepad_feedback_e type;
     std::uint16_t id;
 
@@ -186,6 +195,12 @@ namespace platf {
         std::array<uint8_t, 10> left;
         std::array<uint8_t, 10> right;
       } adaptive_triggers;
+
+      struct {
+        std::uint8_t requested;
+        std::uint8_t accepted;
+        std::uint8_t status;
+      } extended_emulation;
     } data;
   };
 
@@ -310,6 +325,23 @@ namespace platf {
     std::uint16_t capabilities;
     std::uint32_t supportedButtons;
   };
+
+  // Artemis Extended protocol extensions. Legacy clients continue to use
+  // LI_CTYPE_PS, while extended clients can identify the Sony generation.
+  constexpr std::uint8_t LI_CTYPE_PS4_EXTENDED = 0x04;
+  constexpr std::uint8_t LI_CTYPE_PS5_EXTENDED = 0x05;
+
+  // Apollo/Artemis Extended controller-emulation negotiation. The standard
+  // controller type remains valid for unmodified hosts, while these otherwise
+  // unused capability bits let an Extended host distinguish DS4 from DS5 and
+  // honour an explicit client preference when the host is configured for auto.
+  constexpr std::uint16_t LI_CCAP_EXTENDED_EMULATION_MASK = 0xFC00;
+  constexpr std::uint16_t LI_CCAP_EXTENDED_EMULATION_MAGIC = 0xEC00;
+  constexpr std::uint16_t LI_CCAP_EXTENDED_EMULATION_MODE_MASK = 0x0300;
+  constexpr std::uint16_t LI_CCAP_EXTENDED_EMULATION_AUTO = 0x0000;
+  constexpr std::uint16_t LI_CCAP_EXTENDED_EMULATION_XBOX = 0x0100;
+  constexpr std::uint16_t LI_CCAP_EXTENDED_EMULATION_DS4 = 0x0200;
+  constexpr std::uint16_t LI_CCAP_EXTENDED_EMULATION_DS5 = 0x0300;
 
   struct gamepad_touch_t {
     gamepad_id_t id;

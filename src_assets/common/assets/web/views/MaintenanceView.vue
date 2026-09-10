@@ -5,6 +5,7 @@ import { useI18n } from 'vue-i18n';
 import ReleaseNotes from '@/components/settings/ReleaseNotes.vue';
 import LinuxCaptureStatus from '@/components/settings/LinuxCaptureStatus.vue';
 import { ApiError, apiDelete, apiGet, apiPost } from '@/api/client';
+import ControllerDiagnostics from '@/components/ControllerDiagnostics.vue';
 import {
   AppButton,
   ConfirmDialog,
@@ -640,6 +641,7 @@ onBeforeUnmount(() => {
         />
       </template>
     </PageHeader>
+    <ControllerDiagnostics v-if="isWindows" />
 
     <InlineAlert
       v-if="notice"

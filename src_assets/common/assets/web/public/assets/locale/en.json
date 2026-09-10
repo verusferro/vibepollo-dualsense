@@ -697,6 +697,8 @@
     "dd_wa_hdr_toggle_desc": "When using a virtual display device, HDR colors can be wrong. Vibepollo can toggle HDR off and back on to mitigate this. Enable only if you see HDR color issues.",
     "ds4_back_as_touchpad_click": "Map Back/Select to Touchpad Click",
     "ds4_back_as_touchpad_click_desc": "When forcing DS4 emulation, map Back/Select to Touchpad Click",
+    "ds4_client_profile": "Client DualShock 4 Emulation",
+    "ds4_client_profile_desc": "With Emulated Gamepad Type set to automatic, choose what a client DualShock 4 becomes on the host. Pick Xbox 360 for games that only read XInput. Client DualSense pads are unaffected.",
     "ds5_inputtino_randomize_mac": "Randomize virtual controller MAC",
     "ds5_inputtino_randomize_mac_desc": "Upon controller registration use a random MAC instead of one based on the controllers internal index to avoid mixing configuration settings of different controllers when the are swapped on client-side.",
     "encoder": "Force a Specific Encoder",

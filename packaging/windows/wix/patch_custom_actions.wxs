@@ -48,13 +48,20 @@
       <!-- Stop service proactively on repair or uninstall -->
       <Custom Action="SetStopSvcQuiet" After="InstallInitialize">((Installed OR WIX_UPGRADE_DETECTED) AND NOT REMOVE AND UILevel &lt; 5) OR (REMOVE = "ALL" AND NOT UPGRADINGPRODUCTCODE)</Custom>
       <Custom Action="StopSvcQuiet" After="SetStopSvcQuiet">((Installed OR WIX_UPGRADE_DETECTED) AND NOT REMOVE AND UILevel &lt; 5) OR (REMOVE = "ALL" AND NOT UPGRADINGPRODUCTCODE)</Custom>
+      <!-- Queue the repair/upgrade rollback restore BEFORE stopping VIIPER, so a
+           rollback restarts the preserved runtime. Gated to repair/upgrade; fresh
+           installs use the Uninstall-based RollbackDualSenseRuntime instead. -->
+      <Custom Action="SetRestoreDualSenseRuntime" After="StopSvcQuiet">(Installed OR WIX_UPGRADE_DETECTED) AND NOT REMOVE</Custom>
+      <Custom Action="RestoreDualSenseRuntime" After="SetRestoreDualSenseRuntime">(Installed OR WIX_UPGRADE_DETECTED) AND NOT REMOVE</Custom>
+      <Custom Action="SetStopDualSenseRuntime" After="RestoreDualSenseRuntime">NOT REMOVE OR REMOVE="ALL"</Custom>
+      <Custom Action="StopDualSenseRuntime" After="SetStopDualSenseRuntime">NOT REMOVE OR REMOVE="ALL"</Custom>
 
       <!-- Start quietly on repair with basic/silent UI -->
       <Custom Action="SetStartSvcQuiet" Before="StartSvcQuiet">Installed AND NOT REMOVE AND UILevel &lt; 5</Custom>
       <Custom Action="StartSvcQuiet" Before="InstallFinalize">Installed AND NOT REMOVE AND UILevel &lt; 5</Custom>
 
       <!-- Manual uninstall: process/legacy service cleanup -->
-      <Custom Action="SetKillProcsQuiet" After="StopSvcQuiet">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="SetKillProcsQuiet" After="StopDualSenseRuntime">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
       <Custom Action="KillProcsQuiet" After="SetKillProcsQuiet">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
       <Custom Action="SetRemoveServiceQuiet" After="KillProcsQuiet">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
       <Custom Action="RemoveServiceQuiet" After="SetRemoveServiceQuiet">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
@@ -62,7 +69,11 @@
       <!-- Post-install chores -->
       <Custom Action="SetResetAcls" After="InstallFiles">NOT REMOVE</Custom>
       <Custom Action="ResetAcls" After="SetResetAcls">NOT REMOVE</Custom>
-      <Custom Action="SetInstallSudovda" After="ResetAcls">NOT REMOVE AND INSTALL_SUDOVDA = "1"</Custom>
+      <Custom Action="SetRollbackDualSenseRuntime" After="ResetAcls">NOT Installed AND NOT WIX_UPGRADE_DETECTED AND NOT REMOVE</Custom>
+      <Custom Action="RollbackDualSenseRuntime" After="SetRollbackDualSenseRuntime">NOT Installed AND NOT WIX_UPGRADE_DETECTED AND NOT REMOVE</Custom>
+      <Custom Action="SetInstallDualSenseRuntime" After="RollbackDualSenseRuntime">NOT REMOVE</Custom>
+      <Custom Action="InstallDualSenseRuntime" After="SetInstallDualSenseRuntime">NOT REMOVE</Custom>
+      <Custom Action="SetInstallSudovda" After="InstallDualSenseRuntime">NOT REMOVE AND INSTALL_SUDOVDA = "1"</Custom>
       <Custom Action="InstallSudovda" After="SetInstallSudovda">NOT REMOVE AND INSTALL_SUDOVDA = "1"</Custom>
       <Custom Action="SetInstallVirtualDisplayDriver" After="InstallSudovda">NOT REMOVE AND INSTALL_VIRTUAL_DISPLAY_DRIVER &lt;&gt; "0"</Custom>
       <Custom Action="InstallVirtualDisplayDriver" After="SetInstallVirtualDisplayDriver">NOT REMOVE AND INSTALL_VIRTUAL_DISPLAY_DRIVER &lt;&gt; "0"</Custom>
@@ -81,6 +92,8 @@
       <Custom Action="UpdatePathAdd" After="SetUpdatePathAdd">NOT REMOVE</Custom>
 
       <!-- Uninstall before file removal -->
+      <Custom Action="SetUninstallDualSenseRuntime" Before="UninstallDualSenseRuntime">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="UninstallDualSenseRuntime" Before="SetRestoreNvPrefsUndo">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
       <Custom Action="SetRestoreNvPrefsUndo" Before="RemoveFiles">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
       <Custom Action="RestoreNvPrefsUndo" After="SetRestoreNvPrefsUndo">REMOVE="ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
 

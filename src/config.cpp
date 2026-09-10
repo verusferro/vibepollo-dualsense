@@ -1028,6 +1028,7 @@ namespace config {
       platf::supported_gamepads(nullptr).front().name.size(),
 #endif
     },  // Default gamepad
+    "ds4"s,  // client DualShock 4 pads present as a DualShock 4
     true,  // back as touchpad click enabled (manual DS4 only)
     true,  // client gamepads with motion events are emulated as DS4
     true,  // client gamepads with touchpads are emulated as DS4
@@ -2205,6 +2206,7 @@ namespace config {
     }
 
     string_restricted_f(vars, "gamepad"s, input.gamepad, get_supported_gamepad_options());
+    string_restricted_f(vars, "ds4_client_profile"s, input.ds4_client_profile, {"ds4"sv, "x360"sv});
     bool_f(vars, "ds4_back_as_touchpad_click", input.ds4_back_as_touchpad_click);
     bool_f(vars, "motion_as_ds4", input.motion_as_ds4);
     bool_f(vars, "proton_dualsense_compatibility", input.proton_dualsense_compatibility);
@@ -2647,6 +2649,7 @@ namespace config {
         "controller",
         "gamepad",
         "ds4_back_as_touchpad_click",
+        "ds4_client_profile",
         "motion_as_ds4",
         "touchpad_as_ds4",
         "back_button_timeout",

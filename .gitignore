@@ -36,6 +36,8 @@
 !src_assets/windows/drivers/vhf-gamepad/driver/*.cat
 !src_assets/windows/drivers/vhf-gamepad/tools/*.exe
 /src_assets/windows/drivers/vhf-gamepad/release-lock.json
+!third-party/windows-dualsense-runtime/viiper.exe
+!third-party/windows-dualsense-runtime/USBip-0.9.7.7-x64.exe
 
 # JetBrains IDE
 .idea/

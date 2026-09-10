@@ -39,6 +39,7 @@
     <Navbar></Navbar>
     <div class="container">
       <h1 class="my-4">{{ $t('troubleshooting.troubleshooting') }}</h1>
+      <ControllerDiagnostics v-if="platform === 'windows'"></ControllerDiagnostics>
       <!-- Force Close App -->
       <div class="card p-2 my-4">
         <div class="card-body">
@@ -149,10 +150,12 @@
       import { createApp } from 'vue';
       import { initApp } from './init';
       import Navbar from './Navbar.vue';
+      import ControllerDiagnostics from './components/ControllerDiagnostics.vue';
 
       const app = createApp({
         components: {
           Navbar,
+          ControllerDiagnostics,
         },
         inject: ['i18n'],
         data() {

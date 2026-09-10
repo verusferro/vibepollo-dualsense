@@ -20,6 +20,8 @@
 #include <optional>
 #include <queue>
 #include <stdexcept>
+#include <deque>
+#include <opus/opus.h>
 #include <system_error>
 #include <thread>
 #include <type_traits>
@@ -39,6 +41,7 @@ extern "C" {
 
 // local includes
 #include "config.h"
+#include "controller_diagnostics.h"
 #include "crypto.h"
 #include "display_device.h"
 #include "display_helper_integration.h"
@@ -65,6 +68,9 @@ extern "C" {
 #include "uuid.h"
 #include "webrtc_stream.h"
 #ifdef _WIN32
+  #include "platform/windows/dualsense_audio.h"
+  #include "platform/windows/mic_write.h"
+  #include <objbase.h>
   #include "platform/windows/frame_limiter.h"
   #include "platform/windows/display.h"
   #include "platform/windows/ipc/misc_utils.h"
@@ -100,6 +106,8 @@ extern "C" {
 #define IDX_SET_CLIPBOARD 16
 #define IDX_FILE_TRANSFER_NONCE_REQUEST 17
 #define IDX_SET_ADAPTIVE_TRIGGERS 18
+#define IDX_DUALSENSE_AUDIO 19
+#define IDX_MIC_AUDIO_DATA 20
 
 static const short packetTypes[] = {
   0x0305,  // Start A
@@ -121,6 +129,8 @@ static const short packetTypes[] = {
   0x3001,  // Set Clipboard (Apollo protocol extension)
   0x3002,  // File transfer nonce request (Apollo protocol extension)
   0x5503,  // Set Adaptive triggers (Sunshine protocol extension)
+  0x5504,  // DualSense quad audio (Apollo Extended protocol extension)
+  0x3003,  // Microphone Opus audio (Apollo Extended protocol extension)
 };
 
 namespace asio = boost::asio;
@@ -436,6 +446,17 @@ namespace stream {
     std::uint8_t right[DS_EFFECT_PAYLOAD_SIZE];
   };
 
+  struct control_dualsense_audio_t {
+    control_header_v2 header;
+    std::uint16_t id;
+    std::uint16_t sequence;
+    std::uint16_t frame_count;
+    std::uint8_t channels;
+    std::uint8_t flags;
+    // Interleaved signed little-endian PCM follows. Channels 1/2 carry the
+    // controller speaker/jack signal and channels 3/4 carry native haptics.
+  };
+
   struct control_hdr_mode_t {
     control_header_v2 header;
 
@@ -529,8 +550,8 @@ namespace stream {
       _map_type_cb.emplace(type, std::move(cb));
     }
 
-    int send(const std::string_view &payload, net::peer_t peer, bool haptics = false) {
-      auto packet = enet_packet_create(payload.data(), payload.size(), haptics ? 0 : ENET_PACKET_FLAG_RELIABLE);
+    int send(const std::string_view &payload, net::peer_t peer, bool haptics = false, enet_uint32 flags = ENET_PACKET_FLAG_RELIABLE) {
+      auto packet = enet_packet_create(payload.data(), payload.size(), haptics ? 0 : flags);
       if (!packet) return -1;
       if (enet_peer_send(peer, haptics ? ML_HAPTICS_CHANNEL : 0, packet)) {
         enet_packet_destroy(packet);
@@ -663,6 +684,29 @@ namespace stream {
       platf::feedback_queue_t feedback_queue;
       safe::mail_raw_t::event_t<video::hdr_info_t> hdr_queue;
     } control;
+
+#ifdef _WIN32
+    struct {
+      std::thread thread;
+      std::atomic_bool stop {false};
+      std::atomic_bool active {false};
+      std::mutex mutex;
+      std::deque<std::array<std::uint8_t, platf::dualsense_audio::bytes_per_packet>> packets;
+      std::uint16_t sequence = 0;
+      std::uint64_t dropped_packets = 0;
+    } dualsense_audio;
+
+    struct {
+      std::unique_ptr<OpusDecoder, void (*)(OpusDecoder *)> decoder {nullptr, opus_decoder_destroy};
+      std::unique_ptr<platf::audio::mic_write_wasapi_t> sink;
+      std::unique_ptr<platf::audio::mic_write_wasapi_t> monitor_sink;
+      std::uint16_t expected_sequence = 0;
+      bool has_sequence = false;
+      std::uint64_t packets_received = 0;
+      std::uint64_t frames_written = 0;
+      std::uint64_t decode_errors = 0;
+    } microphone;
+#endif
 
     std::uint32_t launch_session_id;
     std::mutex metadata_mutex;
@@ -1034,7 +1078,8 @@ namespace stream {
    */
   void control_server_t::call(std::uint16_t type, session_t *session, const std::string_view &payload, bool reinjected) {
     // If we are using the encrypted control stream protocol, drop any messages that come off the wire unencrypted
-    if (session->config.controlProtocolType == 13 && !reinjected && type != packetTypes[IDX_ENCRYPTED]) {
+    if (!reinjected && type != packetTypes[IDX_ENCRYPTED] &&
+        (session->config.controlProtocolType == 13 || type == packetTypes[IDX_MIC_AUDIO_DATA])) {
       BOOST_LOG(error) << "Dropping unencrypted message on encrypted control stream: "sv << util::hex(type).to_string_view();
       return;
     }
@@ -1345,6 +1390,68 @@ namespace stream {
         encrypted_payload;
 
       payload = encode_control(session, util::view(plaintext), encrypted_payload);
+    } else if (msg.type == platf::gamepad_feedback_e::extended_emulation_ack) {
+#ifdef _WIN32
+      BOOST_LOG(info) << "DualSense audio negotiation: accepted="
+                      << static_cast<int>(msg.data.extended_emulation.accepted)
+                      << ", status=" << static_cast<int>(msg.data.extended_emulation.status)
+                      << ", active=" << session->dualsense_audio.active.load(std::memory_order_acquire);
+      if (msg.data.extended_emulation.accepted == 3 && msg.data.extended_emulation.status == 0 &&
+          !session->dualsense_audio.active.exchange(true)) {
+        if (session->dualsense_audio.thread.joinable()) {
+          session->dualsense_audio.thread.join();
+        }
+        session->dualsense_audio.stop.store(false, std::memory_order_release);
+        session->dualsense_audio.thread = std::thread {[session] {
+          BOOST_LOG(info) << "DualSense audio capture worker started";
+          while (!session->dualsense_audio.stop.load(std::memory_order_acquire)) {
+            const auto result = platf::dualsense_audio::capture(
+              session->dualsense_audio.stop,
+              [session](std::span<const std::uint8_t> pcm) {
+                if (!controller_diagnostics::dualsense_audio_capture_active.exchange(true)) {
+                  ++controller_diagnostics::dualsense_audio_capture_starts;
+                }
+                ++controller_diagnostics::dualsense_audio_packets_captured;
+                controller_diagnostics::last_dualsense_audio_packet_ms = controller_diagnostics::now_ms();
+                std::array<std::uint8_t, platf::dualsense_audio::bytes_per_packet> packet {};
+                std::ranges::copy(pcm, packet.begin());
+                auto lock = std::lock_guard {session->dualsense_audio.mutex};
+                constexpr std::size_t max_queued_packets = 16;
+                if (session->dualsense_audio.packets.size() >= max_queued_packets) {
+                  session->dualsense_audio.packets.pop_front();
+                  ++session->dualsense_audio.dropped_packets;
+                  ++controller_diagnostics::dualsense_audio_packets_dropped;
+                }
+                session->dualsense_audio.packets.emplace_back(std::move(packet));
+              }
+            );
+            controller_diagnostics::dualsense_audio_capture_active = false;
+            if (result != 0 && result != 1) ++controller_diagnostics::dualsense_audio_capture_failures;
+            BOOST_LOG(result == 0 || result == 1 ? info : warning)
+              << "DualSense audio capture attempt ended with result " << result;
+            if (result == 0 || session->dualsense_audio.stop.load(std::memory_order_acquire)) break;
+            std::this_thread::sleep_for(1s);
+          }
+          session->dualsense_audio.active.store(false, std::memory_order_release);
+        }};
+      }
+#endif
+      control_adaptive_triggers_t plaintext {};
+      plaintext.header.type = packetTypes[IDX_SET_ADAPTIVE_TRIGGERS];
+      plaintext.header.payloadLength = sizeof(plaintext) - sizeof(control_header_v2);
+      plaintext.id = util::endian::little(msg.id);
+      plaintext.event_flags = 0x40;
+      plaintext.type_left = 0x41;  // 'A'
+      plaintext.type_right = 0x45;  // 'E'
+      plaintext.left[0] = 0x58;  // 'X'
+      plaintext.left[1] = 1;
+      plaintext.left[2] = msg.data.extended_emulation.requested;
+      plaintext.left[3] = msg.data.extended_emulation.accepted;
+      plaintext.left[4] = msg.data.extended_emulation.status;
+
+      std::array<std::uint8_t, sizeof(control_encrypted_t) + crypto::cipher::round_to_pkcs7_padded(sizeof(plaintext)) + crypto::cipher::tag_size>
+        encrypted_payload;
+      payload = encode_control(session, util::view(plaintext), encrypted_payload);
     } else {
       BOOST_LOG(error) << "Unknown gamepad feedback message type"sv;
       return -1;
@@ -1359,6 +1466,36 @@ namespace stream {
 
     return 0;
   }
+
+#ifdef _WIN32
+  int send_dualsense_audio_packet(
+    session_t *session,
+    const std::array<std::uint8_t, platf::dualsense_audio::bytes_per_packet> &pcm
+  ) {
+    constexpr auto plaintext_size = sizeof(control_dualsense_audio_t) + platf::dualsense_audio::bytes_per_packet;
+    std::array<std::uint8_t, plaintext_size> plaintext_buffer {};
+    auto *plaintext = reinterpret_cast<control_dualsense_audio_t *>(plaintext_buffer.data());
+    plaintext->header.type = packetTypes[IDX_DUALSENSE_AUDIO];
+    plaintext->header.payloadLength = plaintext_size - sizeof(control_header_v2);
+    plaintext->id = 0;
+    plaintext->sequence = util::endian::little(session->dualsense_audio.sequence++);
+    plaintext->frame_count = util::endian::little(platf::dualsense_audio::frames_per_packet);
+    plaintext->channels = platf::dualsense_audio::channel_count;
+    plaintext->flags = 0x03;  // Speaker/jack and native haptic channels are present.
+    std::ranges::copy(pcm, plaintext_buffer.begin() + sizeof(*plaintext));
+
+    std::array<std::uint8_t,
+      sizeof(control_encrypted_t) + crypto::cipher::round_to_pkcs7_padded(plaintext_size) + crypto::cipher::tag_size>
+      encrypted_payload;
+    const auto payload = encode_control(session, util::view(plaintext_buffer), encrypted_payload);
+    // Keep this real-time stream independent of the reliable control sequence.
+    // The client has a small sequence-aware reorder window for the occasional
+    // packet that crosses another one in flight.
+    const auto result = session->broadcast_ref->control_server.send(payload, session->control.peer, false, ENET_PACKET_FLAG_UNSEQUENCED);
+    if (result == 0) ++controller_diagnostics::dualsense_audio_packets_sent;
+    return result;
+  }
+#endif
 
   int send_hdr_mode(session_t *session, video::hdr_info_t hdr_info) {
     if (!session->control.peer) {
@@ -1390,6 +1527,17 @@ namespace stream {
   }
 
   void controlBroadcastThread(control_server_t *server) {
+#ifdef _WIN32
+    const HRESULT mic_com_result = CoInitializeEx(nullptr, COINIT_MULTITHREADED | COINIT_SPEED_OVER_MEMORY);
+    if (FAILED(mic_com_result) && mic_com_result != RPC_E_CHANGED_MODE) {
+      BOOST_LOG(warning) << "[mic] Control thread COM initialization failed: "sv << mic_com_result;
+    }
+    auto mic_com_cleanup = util::fail_guard([mic_com_result]() {
+      if (SUCCEEDED(mic_com_result)) CoUninitialize();
+    });
+    using dualsense_audio_packet_t =
+      std::array<std::uint8_t, platf::dualsense_audio::bytes_per_packet>;
+#endif
     server->map(packetTypes[IDX_PERIODIC_PING], [](session_t *session, const std::string_view &payload) {
       BOOST_LOG(verbose) << "type [IDX_PERIODIC_PING]"sv;
     });
@@ -1593,6 +1741,118 @@ namespace stream {
       }
     });
 
+#ifdef _WIN32
+    server->map(packetTypes[IDX_MIC_AUDIO_DATA], [](session_t *session, const std::string_view &payload) {
+      if (!(session->permission & crypto::PERM::_all_inputs)) {
+        BOOST_LOG(debug) << "Permission Microphone Input denied for [" << session->device_name << ']';
+        return;
+      }
+      if (!(session->config.encryptionFlagsEnabled & SS_ENC_CONTROL_V2)) {
+        BOOST_LOG(warning) << "[mic] Refusing microphone data without encrypted control stream"sv;
+        return;
+      }
+      if (payload.size() < 5 || payload.size() > 512) {
+        ++controller_diagnostics::microphone_decode_errors;
+        return;
+      }
+
+      const auto* bytes = reinterpret_cast<const std::uint8_t*>(payload.data());
+      if (bytes[2] != 1 || bytes[3] != 0) {
+        ++controller_diagnostics::microphone_decode_errors;
+        return;
+      }
+
+      auto& mic = session->microphone;
+      if (!mic.decoder || !mic.sink) {
+        int opus_error = OPUS_OK;
+        mic.decoder.reset(opus_decoder_create(48000, 1, &opus_error));
+        if (!mic.decoder || opus_error != OPUS_OK) {
+          ++controller_diagnostics::microphone_decode_errors;
+          BOOST_LOG(error) << "[mic] Opus decoder initialization failed: "sv << opus_strerror(opus_error);
+          return;
+        }
+
+        auto sink = std::make_unique<platf::audio::mic_write_wasapi_t>();
+        sink->requested_device_name = "Steam Streaming Microphone";
+        sink->autodetect_patterns = {L"Steam Streaming Microphone", L"Speakers (Steam Streaming Microphone)"};
+        if (sink->init() != 0) {
+          controller_diagnostics::microphone_driver_checked = true;
+          controller_diagnostics::microphone_driver_found = false;
+          mic.decoder.reset();
+          BOOST_LOG(warning) << "[mic] Steam Streaming Microphone endpoint unavailable"sv;
+          return;
+        }
+        controller_diagnostics::microphone_driver_found = true;
+        controller_diagnostics::microphone_driver_checked = true;
+        controller_diagnostics::microphone_stream_active = true;
+        mic.sink = std::move(sink);
+        BOOST_LOG(info) << "[mic] Client microphone passthrough active"sv;
+      }
+
+      const std::uint16_t sequence = (static_cast<std::uint16_t>(bytes[0]) << 8) | bytes[1];
+      if (mic.has_sequence && sequence != static_cast<std::uint16_t>(mic.expected_sequence + 1)) {
+        BOOST_LOG(debug) << "[mic] Sequence gap: expected "sv
+                         << static_cast<std::uint16_t>(mic.expected_sequence + 1) << " got "sv << sequence;
+      }
+      mic.expected_sequence = sequence;
+      mic.has_sequence = true;
+
+      std::array<float, 5760> pcm {};
+      const auto* opus_data = bytes + 4;
+      const auto opus_length = static_cast<opus_int32>(payload.size() - 4);
+      const int frames = opus_decode_float(mic.decoder.get(), opus_data, opus_length,
+                                           pcm.data(), static_cast<int>(pcm.size()), 0);
+      ++mic.packets_received;
+      ++controller_diagnostics::microphone_packets_received;
+      controller_diagnostics::last_microphone_packet_ms = controller_diagnostics::now_ms();
+      if (frames <= 0) {
+        ++mic.decode_errors;
+        ++controller_diagnostics::microphone_decode_errors;
+        return;
+      }
+
+      double sum_squares = 0.0;
+      for (int i = 0; i < frames; ++i) sum_squares += static_cast<double>(pcm[i]) * pcm[i];
+      const double rms = std::sqrt(sum_squares / frames);
+      controller_diagnostics::microphone_level_millipercent =
+        static_cast<int>(std::clamp(rms * 100000.0, 0.0, 100000.0));
+
+      if (controller_diagnostics::microphone_monitor_enabled.load()) {
+        if (!mic.monitor_sink) {
+          auto monitor = std::make_unique<platf::audio::mic_write_wasapi_t>();
+          monitor->use_default_render_device = true;
+          if (monitor->init() == 0) {
+            mic.monitor_sink = std::move(monitor);
+            controller_diagnostics::microphone_monitor_active = true;
+          } else {
+            controller_diagnostics::microphone_monitor_active = false;
+          }
+        }
+        if (mic.monitor_sink && mic.monitor_sink->write_pcm(pcm.data(), static_cast<std::uint32_t>(frames)) < 0) {
+          mic.monitor_sink.reset();
+          controller_diagnostics::microphone_monitor_active = false;
+        }
+      } else if (mic.monitor_sink) {
+        mic.monitor_sink.reset();
+        controller_diagnostics::microphone_monitor_active = false;
+      }
+
+      if (mic.sink->write_pcm(pcm.data(), static_cast<std::uint32_t>(frames)) < 0) {
+        // The sink already tried its own recovery before reporting a terminal
+        // failure, so drop it: the next packet re-enters the init path above and
+        // rebuilds the endpoint. The destructor restores the default capture
+        // device / releases COM, and clearing sequence state avoids a spurious
+        // gap warning against the fresh stream.
+        mic.sink.reset();
+        mic.has_sequence = false;
+        controller_diagnostics::microphone_stream_active = false;
+        return;
+      }
+      ++mic.frames_written;
+      ++controller_diagnostics::microphone_frames_written;
+    });
+#endif
+
     server->map(packetTypes[IDX_ENCRYPTED], [server](session_t *session, const std::string_view &payload) {
       BOOST_LOG(verbose) << "type [IDX_ENCRYPTED]"sv;
 
@@ -1734,6 +1994,9 @@ namespace stream {
       bool has_processless_live_session = false;
       bool haptics_client = false;
       bool has_game_session_pending_or_draining = false;
+#ifdef _WIN32
+      bool has_realtime_dualsense_audio = false;
+#endif
 
       {
         auto lg = server->_sessions.lock();
@@ -1788,6 +2051,13 @@ namespace stream {
               enet_peer_disconnect_now(session->control.peer, 0);
             }
 
+#ifdef _WIN32
+            session->microphone.monitor_sink.reset();
+            session->microphone.sink.reset();
+            session->microphone.decoder.reset();
+            controller_diagnostics::microphone_stream_active = false;
+            controller_diagnostics::microphone_monitor_active = false;
+#endif
             session->controlEnd.raise(true);
             continue;
           }
@@ -1842,6 +2112,25 @@ namespace stream {
 
               send_hdr_mode(session, std::move(hdr_info));
             }
+
+#ifdef _WIN32
+            if (session->dualsense_audio.active.load(std::memory_order_acquire)) {
+              has_realtime_dualsense_audio = true;
+              for (int packet_index = 0; packet_index < 8; ++packet_index) {
+                dualsense_audio_packet_t pcm;
+                {
+                  auto lock = std::lock_guard {session->dualsense_audio.mutex};
+                  if (session->dualsense_audio.packets.empty()) break;
+                  pcm = std::move(session->dualsense_audio.packets.front());
+                  session->dualsense_audio.packets.pop_front();
+                }
+                if (send_dualsense_audio_packet(session, pcm)) {
+                  BOOST_LOG(warning) << "Couldn't send DualSense audio packet"sv;
+                  break;
+                }
+              }
+            }
+#endif
           }
 
           ++pos;
@@ -1867,6 +2156,13 @@ namespace stream {
         break;
       }
 
+#ifdef _WIN32
+      // DualSense speaker/haptics audio is paced by this loop.
+      if (has_realtime_dualsense_audio) {
+        server->iterate(2ms);
+        continue;
+      }
+#endif
       // Haptic samples must keep flowing even when the player is not moving.
       server->iterate(haptics_client ? 5ms : 150ms);
     }
@@ -1881,6 +2177,13 @@ namespace stream {
       send_termination(session);
 
       input::reset(session->input);
+#ifdef _WIN32
+      session->microphone.monitor_sink.reset();
+      session->microphone.sink.reset();
+      session->microphone.decoder.reset();
+      controller_diagnostics::microphone_stream_active = false;
+      controller_diagnostics::microphone_monitor_active = false;
+#endif
       session->shutdown_event->raise(true);
       session->controlEnd.raise(true);
     }
@@ -3393,6 +3696,10 @@ namespace stream {
       }
 
       input::reset(session.input);
+#ifdef _WIN32
+      session.dualsense_audio.stop.store(true, std::memory_order_release);
+#endif
+
       session.shutdown_event->raise(true);
     }
 
@@ -3403,6 +3710,10 @@ namespace stream {
       if (already_stopping) {
         return;
       }
+
+#ifdef _WIN32
+      session.dualsense_audio.stop.store(true, std::memory_order_release);
+#endif
 
       // reason: graceful termination
       std::uint32_t reason = 0x80030023;
@@ -3460,6 +3771,18 @@ namespace stream {
         hung_stage->store("control end");
         BOOST_LOG(debug) << "Waiting for control to end..."sv;
         session.controlEnd.view();
+#ifdef _WIN32
+        hung_stage->store("DualSense audio thread");
+        session.dualsense_audio.stop.store(true, std::memory_order_release);
+        if (session.dualsense_audio.thread.joinable()) {
+          session.dualsense_audio.thread.join();
+        }
+        controller_diagnostics::microphone_stream_active = false;
+        controller_diagnostics::microphone_monitor_active = false;
+        session.microphone.monitor_sink.reset();
+        session.microphone.sink.reset();
+        session.microphone.decoder.reset();
+#endif
       }
       // Watchdog coverage ends with the thread joins, which are the unbounded and
       // unrecoverable part. Everything below waits on the process-wide lifecycle

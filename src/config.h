@@ -316,6 +316,10 @@ namespace config {
     std::chrono::duration<double> key_repeat_period;
 
     std::string gamepad;
+    // Profile used for client DualShock 4 pads when `gamepad = auto`: "ds4"
+    // presents a real DualShock 4, "x360" presents an Xbox pad for games that
+    // only read XInput. DualSense clients keep their own profile either way.
+    std::string ds4_client_profile;
     bool ds4_back_as_touchpad_click;
     bool motion_as_ds4;
     bool touchpad_as_ds4;

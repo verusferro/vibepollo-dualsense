@@ -142,6 +142,25 @@
     <CustomAction Id="InstallVirtualGamepadDriver" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="deferred" Return="ignore" Impersonate="no" />
     <CustomAction Id="RegisterVulkanHdrLayer" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="deferred" Return="ignore" Impersonate="no" />
     <CustomAction Id="UpdatePathAdd" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="deferred" Return="check" Impersonate="no" />
+    <CustomAction Id="InstallDualSenseRuntime" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="deferred" Return="check" Impersonate="no" />
+    <CustomAction Id="UninstallDualSenseRuntime" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="deferred" Return="check" Impersonate="no" />
+    <CustomAction Id="SetInstallDualSenseRuntime" Property="InstallDualSenseRuntime"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NonInteractive -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALL_ROOT]scripts\dualsense-runtime.ps1&quot; -Action Install"/>
+    <CustomAction Id="SetUninstallDualSenseRuntime" Property="UninstallDualSenseRuntime"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NonInteractive -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALL_ROOT]scripts\dualsense-runtime.ps1&quot; -Action Uninstall"/>
+    <CustomAction Id="StopDualSenseRuntime" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="deferred" Return="check" Impersonate="no" />
+    <CustomAction Id="SetStopDualSenseRuntime" Property="StopDualSenseRuntime"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NonInteractive -NoProfile -ExecutionPolicy Bypass -Command &quot;$exe='[INSTALL_ROOT]tools\viiper\viiper.exe'; $task=Get-ScheduledTask -TaskName 'ApolloExtendedVIIPER' -ErrorAction SilentlyContinue; if ($task -and @($task.Actions.Execute) -contains $exe) { Stop-ScheduledTask -TaskName 'ApolloExtendedVIIPER' -ErrorAction SilentlyContinue }; Get-CimInstance Win32_Process -Filter 'Name=''viiper.exe''' | Where-Object { $_.ExecutablePath -eq $exe } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }&quot;"/>
+    <CustomAction Id="RollbackDualSenseRuntime" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="rollback" Return="ignore" Impersonate="no" />
+    <CustomAction Id="SetRollbackDualSenseRuntime" Property="RollbackDualSenseRuntime"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NonInteractive -NoProfile -ExecutionPolicy Bypass -File &quot;[INSTALL_ROOT]scripts\dualsense-runtime.ps1&quot; -Action Uninstall"/>
+    <!-- Queue repair/upgrade rollback before StopDualSenseRuntime. This inline
+         command runs after file rollback, when the old script may not support
+         -Action Restore. Start only an existing task owned by this installation;
+         never uninstall dependencies or overwrite another installation's task. -->
+    <CustomAction Id="RestoreDualSenseRuntime" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="rollback" Return="ignore" Impersonate="no" />
+    <CustomAction Id="SetRestoreDualSenseRuntime" Property="RestoreDualSenseRuntime"
+                 Value="&quot;[System64Folder]WindowsPowerShell\v1.0\powershell.exe&quot; -NoLogo -NonInteractive -NoProfile -ExecutionPolicy Bypass -Command &quot;$exe='[INSTALL_ROOT]tools\viiper\viiper.exe'; $task=Get-ScheduledTask -TaskName 'ApolloExtendedVIIPER' -ErrorAction SilentlyContinue; if ($task -and @($task.Actions.Execute) -contains $exe) { Start-ScheduledTask -TaskName 'ApolloExtendedVIIPER' -ErrorAction SilentlyContinue }&quot;"/>
     <CustomAction Id="UpdatePathRemove" BinaryKey="WixCA" DllEntry="WixQuietExec" Execute="deferred" Return="check" Impersonate="no" />
 
     <!-- Uninstall-time actions (deferred, elevated) -->

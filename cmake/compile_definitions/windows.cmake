@@ -244,6 +244,13 @@ set(PLATFORM_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/platform/windows/game_activity.h"
         "${CMAKE_SOURCE_DIR}/src/platform/windows/game_activity.cpp"
         "${CMAKE_SOURCE_DIR}/src/platform/windows/input.cpp"
+        "${CMAKE_SOURCE_DIR}/src/platform/windows/mic_write.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/windows/mic_write.cpp"
+        "${CMAKE_SOURCE_DIR}/src/platform/windows/dualsense_audio.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/windows/dualsense_audio.cpp"
+        "${CMAKE_SOURCE_DIR}/src/platform/windows/dualsense_audio_test.cpp"
+        "${CMAKE_SOURCE_DIR}/src/platform/windows/viiper_dualsense.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/windows/viiper_dualsense.cpp"
         "${CMAKE_SOURCE_DIR}/src/platform/windows/display.h"
         "${CMAKE_SOURCE_DIR}/src/platform/windows/display_base.cpp"
         "${CMAKE_SOURCE_DIR}/src/platform/windows/nv_truehdr.h"
@@ -313,6 +320,7 @@ list(PREPEND PLATFORM_LIBRARIES
         ${CURL_STATIC_LIBRARIES}
         advapi32
         avrt
+        cfgmgr32
         d3d11
         D3DCompiler
         dwmapi
