@@ -102,6 +102,7 @@ const defaultGroups = [
     options: {
       controller: 'enabled',
       gamepad: 'auto',
+      ds4_client_profile: 'ds4',
       ds4_back_as_touchpad_click: 'enabled',
       proton_dualsense_compatibility: 'enabled',
       motion_as_ds4: 'enabled',

@@ -60,6 +60,17 @@ const platform = computed(() =>
               v-if="config.gamepad === 'auto' && (platform === 'windows' || platform === 'linux')"
             >
               <ConfigFieldRenderer
+                v-if="platform === 'windows'"
+                setting-key="ds4_client_profile"
+                v-model="config.ds4_client_profile"
+                kind="select"
+                :options="[
+                  { value: 'ds4', label: $t('config.gamepad_ds4') },
+                  { value: 'x360', label: $t('config.gamepad_x360') },
+                ]"
+                class="mb-3"
+              />
+              <ConfigFieldRenderer
                 setting-key="motion_as_ds4"
                 v-model="config.motion_as_ds4"
                 class="mb-3"
