@@ -475,6 +475,9 @@ endif()
 install(FILES "${SUNSHINE_SOURCE_ASSETS_DIR}/windows/misc/sunshine-setup.ps1"
         DESTINATION "scripts"
         COMPONENT assets)
+install(FILES "${SUNSHINE_SOURCE_ASSETS_DIR}/windows/misc/gamepad/dualsense-runtime.ps1"
+        DESTINATION "scripts"
+        COMPONENT assets)
 install(DIRECTORY "${SUNSHINE_SOURCE_ASSETS_DIR}/windows/misc/service/"
         DESTINATION "scripts"
         COMPONENT assets)

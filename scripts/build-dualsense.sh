@@ -12,6 +12,7 @@ export BUILD_VERSION=${BUILD_VERSION:-1.18.4-stable.4+dualsense}
 export BRANCH=${BRANCH:-dualsense-port}
 cmake -S "$source_dir" -B "$root/build" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DBUILD_WERROR=ON -DBUILD_TESTS=ON -DBUILD_DOCS=OFF \
+  -DZLIB="$(cygpath -m /ucrt64/bin/zlib1.dll)" \
   -DBUILD_SUNSHINE_VIRTUAL_DISPLAY_DRIVER=OFF -DBUILD_VIRTUALDISPLAY_PROBE=OFF \
   -DBUILD_VIRTUALDISPLAY_TOOLS=OFF -DBUILD_VIRTUALDISPLAY_VULKAN_LAYER=OFF \
   -DSUNSHINE_ENABLE_WEBRTC=ON -DWEBRTC_ROOT="$root/deps/webrtc" \
@@ -23,6 +24,9 @@ cmake -S "$source_dir" -B "$root/build" -G Ninja \
   -DSUNSHINE_NPM_EXECUTABLE="${SUNSHINE_NPM_EXECUTABLE:-C:/Program Files/nodejs/npm.cmd}" \
   -DSUNSHINE_ASSETS_DIR=assets
 cmake --build "$root/build" --target package_installer test_component_input_validation test_component_stream_protocol test_component_native_amf_policy --parallel "${BUILD_JOBS:-8}"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$source_dir/tests/unit/platform/windows/dualsense-package.regression.ps1" \
+  -Msi "$root/build/cpack_artifacts/Vibepollo.msi" -Dark "$root/deps/wix/dark.exe" \
+  -RuntimeScript "$source_dir/src_assets/windows/misc/gamepad/dualsense-runtime.ps1"
 "$root/build/tests/test_component_input_validation.exe"
 "$root/build/tests/test_component_stream_protocol.exe"
 "$root/build/tests/test_component_native_amf_policy.exe"
