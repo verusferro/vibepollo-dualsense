@@ -107,6 +107,10 @@ namespace update {
     for (int i = 0; i < 120 && !nvhttp::state_ready(); ++i) {
       std::this_thread::sleep_for(250ms);
     }
+    if (!nvhttp::state_ready()) {
+      BOOST_LOG(debug) << "Update notification skipped: persisted state is not ready"sv;
+      return;
+    }
     if (version == state.last_notified_version) {
       BOOST_LOG(debug) << "Update notification suppressed: already notified for "sv << version;
       return;
