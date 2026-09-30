@@ -1075,7 +1075,7 @@ namespace input {
       return;
     }
 
-    auto controller_type = packet->type;
+    auto controller_type = packet->type == platf::LI_CTYPE_PS5_EXTENDED_WIRE ? platf::LI_CTYPE_PS5_EXTENDED : packet->type;
     auto capabilities = util::endian::little(packet->capabilities);
     const auto is_extended = (capabilities & platf::LI_CCAP_EXTENDED_EMULATION_MASK) == platf::LI_CCAP_EXTENDED_EMULATION_MAGIC;
     std::uint8_t requested = 0;

@@ -328,8 +328,10 @@ namespace platf {
 
   // Artemis Extended protocol extensions. Legacy clients continue to use
   // LI_CTYPE_PS, while extended clients can identify the Sony generation.
-  constexpr std::uint8_t LI_CTYPE_PS4_EXTENDED = 0x04;
-  constexpr std::uint8_t LI_CTYPE_PS5_EXTENDED = 0x05;
+  // Host-internal values: the wire's 0x04 is now upstream's LI_CTYPE_STEAM.
+  constexpr std::uint8_t LI_CTYPE_PS4_EXTENDED = 0xE4;
+  constexpr std::uint8_t LI_CTYPE_PS5_EXTENDED = 0xE5;
+  constexpr std::uint8_t LI_CTYPE_PS5_EXTENDED_WIRE = 0x05;
 
   // Apollo/Artemis Extended controller-emulation negotiation. The standard
   // controller type remains valid for unmodified hosts, while these otherwise
