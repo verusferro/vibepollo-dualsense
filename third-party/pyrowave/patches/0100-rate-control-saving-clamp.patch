@@ -1,0 +1,21 @@
+Clamp RDO savings to 16 bits.
+
+RDOperation packs the per-step saving into 16 bits, but the bucket accounting
+used the unclamped value, so rate control could over-credit applied operations
+and overshoot the frame budget. From vindeckyy/slipstream pyrowave-sys patch
+0002. No bitstream change.
+
+diff --git a/shaders/analyze_rate_control.comp b/shaders/analyze_rate_control.comp
+index 365d2999..e100ff55 100644
+--- a/shaders/analyze_rate_control.comp
++++ b/shaders/analyze_rate_control.comp
+@@ -132,6 +132,9 @@ void emit_rdo_operations()
+     else if (gl_SubgroupInvocationID < 16)
+     {
+         uint saving = shared_rate_cost[gl_SubgroupInvocationID - 1] - shared_rate_cost[gl_SubgroupInvocationID];
++        // RDOperation packs the saving into 16 bits; clamp the bucket accounting
++        // to match, or rate control over-credits and overshoots the budget.
++        saving = min(saving, 65535u);
+ 
+         if (saving != 0)
+         {
