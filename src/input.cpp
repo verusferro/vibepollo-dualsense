@@ -1099,7 +1099,8 @@ namespace input {
         default:
           break;
       }
-      capabilities &= ~platf::LI_CCAP_EXTENDED_EMULATION_MASK;
+      // The mode bits overlay LI_CCAP_DUAL_TOUCHPAD; strip them with the magic.
+      capabilities &= ~(platf::LI_CCAP_EXTENDED_EMULATION_MASK | platf::LI_CCAP_EXTENDED_EMULATION_MODE_MASK);
       accepted = requested;
       if (config::input.gamepad == "x360"sv) accepted = 1;
       else if (config::input.gamepad == "ds4"sv) accepted = 2;
