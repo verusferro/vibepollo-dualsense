@@ -8,7 +8,7 @@ source_dir=$(cygpath -m "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)")
 root=$(cygpath -m "${1:-$(dirname "$source_dir")}")
 export PATH="/ucrt64/bin:/c/Program Files/nodejs:$root/deps/wix:$PATH"
 export WIX="$root/deps/wix/"
-export BUILD_VERSION=${BUILD_VERSION:-1.18.4-stable.4+dualsense}
+export BUILD_VERSION=${BUILD_VERSION:-2.0.0+dualsense}
 export BRANCH=${BRANCH:-dualsense-port}
 cmake -S "$source_dir" -B "$root/build" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DBUILD_WERROR=ON -DBUILD_TESTS=ON -DBUILD_DOCS=OFF \
@@ -22,14 +22,20 @@ cmake -S "$source_dir" -B "$root/build" -G Ninja \
   -DSUNSHINE_TRUEHDR_RUNTIME_DIR="$root/deps/truehdr" -DSUNSHINE_REQUIRE_TRUEHDR_RUNTIME=ON \
   -DFFMPEG_PREPARED_BINARIES="$root/deps/ffmpeg" \
   -DSUNSHINE_NPM_EXECUTABLE="${SUNSHINE_NPM_EXECUTABLE:-C:/Program Files/nodejs/npm.cmd}" \
-  -DSUNSHINE_ASSETS_DIR=assets
-cmake --build "$root/build" --target package_installer test_component_input_validation test_component_stream_protocol test_component_native_amf_policy --parallel "${BUILD_JOBS:-8}"
+  -DSUNSHINE_ASSETS_DIR=assets \
+  -DSUNSHINE_BUNDLE_VHF_GAMEPAD_DRIVER=ON -DSUNSHINE_LIBVIRTUALGAMEPAD_PREBUILT_DIR="$root/deps/vhf" \
+  -DSUNSHINE_VHF_GAMEPAD_RELEASE_TAG=v0.1.0-beta.6 \
+  -DSUNSHINE_VHF_GAMEPAD_RELEASE_ASSET_SHA256=a45a8ae27d2764ad26a4b89d43d1e2dc43510d84bddd5899aac7c80499754782 \
+  -DSUNSHINE_VHF_GAMEPAD_SOURCE_REVISION=4b56fb9da177f320fb2d7ddb1b6262e5d55d2750 \
+  -DSUNSHINE_VHF_GAMEPAD_DRIVER_VER=09/22/2026,0.1.0.39 -DSUNSHINE_VHF_GAMEPAD_PROTOCOL_VERSION=2
+cmake --build "$root/build" --target package_installer test_component_input_validation test_component_stream_protocol test_component_native_amf_policy test_component_pyrowave_policy --parallel "${BUILD_JOBS:-8}"
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$source_dir/tests/unit/platform/windows/dualsense-package.regression.ps1" \
   -Msi "$root/build/cpack_artifacts/Vibepollo.msi" -Dark "$root/deps/wix/dark.exe" \
   -RuntimeScript "$source_dir/src_assets/windows/misc/gamepad/dualsense-runtime.ps1"
 "$root/build/tests/test_component_input_validation.exe"
 "$root/build/tests/test_component_stream_protocol.exe"
 "$root/build/tests/test_component_native_amf_policy.exe"
+"$root/build/tests/test_component_pyrowave_policy.exe"
 
 # Isolated regression programs: no running VIIPER, drivers or audio devices touched.
 regressions="$source_dir/tests/unit/platform/windows"
