@@ -705,6 +705,8 @@ namespace stream {
       std::uint64_t packets_received = 0;
       std::uint64_t frames_written = 0;
       std::uint64_t decode_errors = 0;
+      std::mutex mutex;  ///< guards the fields above: teardown runs off the control thread
+      bool closed = false;  ///< set by close_microphone(); late packets are dropped
     } microphone;
 #endif
 
@@ -748,6 +750,18 @@ namespace stream {
     } virtual_display;
 #endif
   };
+
+#ifdef _WIN32
+  static void close_microphone(session_t &session) {
+    std::lock_guard lock {session.microphone.mutex};
+    session.microphone.closed = true;
+    session.microphone.monitor_sink.reset();
+    session.microphone.sink.reset();
+    session.microphone.decoder.reset();
+    controller_diagnostics::microphone_stream_active = false;
+    controller_diagnostics::microphone_monitor_active = false;
+  }
+#endif
 
   /**
    * First part of cipher must be struct of type control_encrypted_t
@@ -1763,6 +1777,10 @@ namespace stream {
       }
 
       auto& mic = session->microphone;
+      std::lock_guard lock {mic.mutex};
+      if (mic.closed) {
+        return;
+      }
       if (!mic.decoder || !mic.sink) {
         int opus_error = OPUS_OK;
         mic.decoder.reset(opus_decoder_create(48000, 1, &opus_error));
@@ -2052,11 +2070,7 @@ namespace stream {
             }
 
 #ifdef _WIN32
-            session->microphone.monitor_sink.reset();
-            session->microphone.sink.reset();
-            session->microphone.decoder.reset();
-            controller_diagnostics::microphone_stream_active = false;
-            controller_diagnostics::microphone_monitor_active = false;
+            close_microphone(*session);
 #endif
             session->controlEnd.raise(true);
             continue;
@@ -2178,11 +2192,7 @@ namespace stream {
 
       input::reset(session->input);
 #ifdef _WIN32
-      session->microphone.monitor_sink.reset();
-      session->microphone.sink.reset();
-      session->microphone.decoder.reset();
-      controller_diagnostics::microphone_stream_active = false;
-      controller_diagnostics::microphone_monitor_active = false;
+      close_microphone(*session);
 #endif
       session->shutdown_event->raise(true);
       session->controlEnd.raise(true);
@@ -3777,11 +3787,7 @@ namespace stream {
         if (session.dualsense_audio.thread.joinable()) {
           session.dualsense_audio.thread.join();
         }
-        controller_diagnostics::microphone_stream_active = false;
-        controller_diagnostics::microphone_monitor_active = false;
-        session.microphone.monitor_sink.reset();
-        session.microphone.sink.reset();
-        session.microphone.decoder.reset();
+        close_microphone(session);
 #endif
       }
       // Watchdog coverage ends with the thread joins, which are the unbounded and
