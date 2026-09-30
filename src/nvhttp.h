@@ -397,4 +397,9 @@ namespace nvhttp {
    * @note Exposed so subsystems (e.g. update) can trigger a save after mutating persisted fields.
    */
   bool save_state();
+
+  /**
+   * @brief Whether the persisted state (pairing, update markers) has been loaded.
+   */
+  bool state_ready();
 }  // namespace nvhttp

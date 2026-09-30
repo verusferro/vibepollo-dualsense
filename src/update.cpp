@@ -100,14 +100,14 @@ namespace update {
     if (version.empty()) {
       return;
     }
-    // Checks run on every stream start and on the periodic timer, so an update
-    // that stays pending would re-post the same toast each time and stack
-    // copies in the Action Center. Suppress duplicates for the lifetime of the
-    // process: the earlier toast remains pending in the Action Center, and a
-    // restart (which clears the Action Center's pending toasts) re-posts once.
-    static std::string s_notified_version;
-    static bool s_notified_prerelease = false;
-    if (version == s_notified_version && prerelease == s_notified_prerelease) {
+    // Checks run at startup, on every stream start and on the periodic timer.
+    // Toast each version once, remembered in the state file so service
+    // restarts and reboots do not repeat it. The startup check can finish
+    // before nvhttp loads that file, so wait for it first.
+    for (int i = 0; i < 120 && !nvhttp::state_ready(); ++i) {
+      std::this_thread::sleep_for(250ms);
+    }
+    if (version == state.last_notified_version) {
       BOOST_LOG(debug) << "Update notification suppressed: already notified for "sv << version;
       return;
     }
@@ -120,8 +120,7 @@ namespace update {
     system_tray::tray_notify(title.c_str(), body.c_str(), []() {
       open_last_notified_release_page();
     });
-    s_notified_version = version;
-    s_notified_prerelease = prerelease;
+    nvhttp::save_state();
 #endif
   }
 
