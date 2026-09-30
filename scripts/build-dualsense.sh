@@ -24,6 +24,7 @@ cmake -S "$source_dir" -B "$root/build" -G Ninja \
   -DSUNSHINE_NPM_EXECUTABLE="${SUNSHINE_NPM_EXECUTABLE:-C:/Program Files/nodejs/npm.cmd}" \
   -DSUNSHINE_ASSETS_DIR=assets \
   -DSUNSHINE_BUNDLE_VHF_GAMEPAD_DRIVER=ON -DSUNSHINE_LIBVIRTUALGAMEPAD_PREBUILT_DIR="$root/deps/vhf" \
+  -DSUNSHINE_VHF_GAMEPAD_SIGNED_INSTALLER="$root/deps/vhf-signed/VibepolloSetup-v2.0.0.exe" \
   -DSUNSHINE_VHF_GAMEPAD_RELEASE_TAG=v0.1.0-beta.6 \
   -DSUNSHINE_VHF_GAMEPAD_RELEASE_ASSET_SHA256=a45a8ae27d2764ad26a4b89d43d1e2dc43510d84bddd5899aac7c80499754782 \
   -DSUNSHINE_VHF_GAMEPAD_SOURCE_REVISION=4b56fb9da177f320fb2d7ddb1b6262e5d55d2750 \
@@ -32,6 +33,8 @@ cmake --build "$root/build" --target package_installer test_component_input_vali
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$source_dir/tests/unit/platform/windows/dualsense-package.regression.ps1" \
   -Msi "$root/build/cpack_artifacts/Vibepollo.msi" -Dark "$root/deps/wix/dark.exe" \
   -RuntimeScript "$source_dir/src_assets/windows/misc/gamepad/dualsense-runtime.ps1"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$source_dir/tests/unit/platform/windows/vhf-package.regression.ps1" \
+  -Msi "$root/build/cpack_artifacts/Vibepollo.msi" -Dark "$root/deps/wix/dark.exe"
 "$root/build/tests/test_component_input_validation.exe"
 "$root/build/tests/test_component_stream_protocol.exe"
 "$root/build/tests/test_component_native_amf_policy.exe"

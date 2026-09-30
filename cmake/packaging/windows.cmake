@@ -430,19 +430,39 @@ if(SUNSHINE_BUNDLE_VHF_GAMEPAD_DRIVER)
         COMMENT "Refreshing VHF gamepad package assets from the pinned producer release"
         VERBATIM)
 
-    add_custom_target(validate_sunshine_virtual_gamepad_driver_assets
-        COMMAND powershell -NoLogo -NonInteractive -NoProfile -ExecutionPolicy Bypass
-                -File "${SUNSHINE_VIRTUAL_GAMEPAD_DRIVER_REFRESH_SCRIPT}"
-                -ValidateOnly
-                -PrebuiltPackageDir "${SUNSHINE_EFFECTIVE_LIBVIRTUALGAMEPAD_PREBUILT_DIR}"
+    # Local releases reuse downstream-signed files from the matching official
+    # installer; CI can leave this unset and sign its MSI in the usual pipeline.
+    set(SUNSHINE_VHF_GAMEPAD_SIGNED_INSTALLER "" CACHE FILEPATH "Official installer containing signed VHF payloads")
+    if(SUNSHINE_VHF_GAMEPAD_SIGNED_INSTALLER)
+        add_custom_command(TARGET refresh_sunshine_virtual_gamepad_driver_assets POST_BUILD
+            COMMAND powershell -NoLogo -NonInteractive -NoProfile -ExecutionPolicy Bypass
+                -File "${CMAKE_SOURCE_DIR}/scripts/stage-signed-vhf.ps1"
+                -Installer "${SUNSHINE_VHF_GAMEPAD_SIGNED_INSTALLER}"
                 -PackageDir "${SUNSHINE_VIRTUAL_GAMEPAD_DRIVER_SOURCE_DIR}"
-                ${SUNSHINE_VIRTUAL_GAMEPAD_DRIVER_LOCAL_TEST_ARGS}
-                ${SUNSHINE_VIRTUAL_GAMEPAD_DRIVER_PIN_ARGS}
-        DEPENDS "${SUNSHINE_VIRTUAL_GAMEPAD_DRIVER_REFRESH_SCRIPT}"
-                "${SUNSHINE_VIRTUAL_GAMEPAD_DRIVER_SOURCE_DIR}/install.ps1"
-                "${SUNSHINE_VIRTUAL_GAMEPAD_ROOT_CLEANUP_SCRIPT}"
-        COMMENT "Validating consumer VHF gamepad package assets"
-        VERBATIM)
+            VERBATIM)
+    endif()
+
+    if(SUNSHINE_VHF_GAMEPAD_SIGNED_INSTALLER)
+        add_custom_target(validate_sunshine_virtual_gamepad_driver_assets
+            COMMAND powershell -NoLogo -NonInteractive -NoProfile -ExecutionPolicy Bypass
+                -File "${CMAKE_SOURCE_DIR}/scripts/validate-vhf-package.ps1"
+                -PackageDir "${SUNSHINE_VIRTUAL_GAMEPAD_DRIVER_SOURCE_DIR}"
+            VERBATIM)
+    else()
+        add_custom_target(validate_sunshine_virtual_gamepad_driver_assets
+            COMMAND powershell -NoLogo -NonInteractive -NoProfile -ExecutionPolicy Bypass
+                    -File "${SUNSHINE_VIRTUAL_GAMEPAD_DRIVER_REFRESH_SCRIPT}"
+                    -ValidateOnly
+                    -PrebuiltPackageDir "${SUNSHINE_EFFECTIVE_LIBVIRTUALGAMEPAD_PREBUILT_DIR}"
+                    -PackageDir "${SUNSHINE_VIRTUAL_GAMEPAD_DRIVER_SOURCE_DIR}"
+                    ${SUNSHINE_VIRTUAL_GAMEPAD_DRIVER_LOCAL_TEST_ARGS}
+                    ${SUNSHINE_VIRTUAL_GAMEPAD_DRIVER_PIN_ARGS}
+            DEPENDS "${SUNSHINE_VIRTUAL_GAMEPAD_DRIVER_REFRESH_SCRIPT}"
+                    "${SUNSHINE_VIRTUAL_GAMEPAD_DRIVER_SOURCE_DIR}/install.ps1"
+                    "${SUNSHINE_VIRTUAL_GAMEPAD_ROOT_CLEANUP_SCRIPT}"
+            COMMENT "Validating consumer VHF gamepad package assets"
+            VERBATIM)
+    endif()
 
     if(SUNSHINE_DOWNLOAD_LIBVIRTUALGAMEPAD_RELEASE)
         add_dependencies(refresh_sunshine_virtual_gamepad_driver_assets
