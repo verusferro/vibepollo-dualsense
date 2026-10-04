@@ -6560,10 +6560,6 @@ namespace nvhttp {
     return one_time_pin;
   }
 
-  bool state_ready() {
-    return config::sunshine.flags[config::flag::FRESH_STATE] || authorization_state_ready.load(std::memory_order_acquire);
-  }
-
   bool erase_all_clients() {
     if (!config::sunshine.flags[config::flag::FRESH_STATE] && !authorization_state_ready.load(std::memory_order_acquire)) return false;
     std::vector<p_named_cert_t> clients;
