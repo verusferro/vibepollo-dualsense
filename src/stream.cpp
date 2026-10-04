@@ -689,7 +689,9 @@ namespace stream {
     struct {
       std::thread thread;
       std::atomic_bool stop {false};
-      std::atomic_bool active {false};
+      std::atomic_bool active {false};  ///< worker thread alive; it lives until the session stops
+      std::atomic_bool capturing {false};  ///< WASAPI capture open; drives the 2 ms control cadence
+      std::uint16_t owner = 0;  ///< player of the latest virtual DualSense; control thread only
       std::mutex mutex;
       std::deque<std::array<std::uint8_t, platf::dualsense_audio::bytes_per_packet>> packets;
       std::uint16_t sequence = 0;
@@ -1410,18 +1412,26 @@ namespace stream {
                       << static_cast<int>(msg.data.extended_emulation.accepted)
                       << ", status=" << static_cast<int>(msg.data.extended_emulation.status)
                       << ", active=" << session->dualsense_audio.active.load(std::memory_order_acquire);
+      if (msg.data.extended_emulation.accepted == 3 && msg.data.extended_emulation.status == 0) {
+        session->dualsense_audio.owner = msg.id;
+      }
       if (msg.data.extended_emulation.accepted == 3 && msg.data.extended_emulation.status == 0 &&
           !session->dualsense_audio.active.exchange(true)) {
         if (session->dualsense_audio.thread.joinable()) {
           session->dualsense_audio.thread.join();
         }
         session->dualsense_audio.stop.store(false, std::memory_order_release);
+        // The endpoint comes and goes with the virtual DualSense (emulation switch,
+        // controller reconnect), so the worker keeps waiting for it until the session stops.
         session->dualsense_audio.thread = std::thread {[session] {
+          auto &audio = session->dualsense_audio;
           BOOST_LOG(info) << "DualSense audio capture worker started";
-          while (!session->dualsense_audio.stop.load(std::memory_order_acquire)) {
+          bool endpoint_missing = false;
+          while (!audio.stop.load(std::memory_order_acquire)) {
+            audio.capturing.store(true, std::memory_order_release);
             const auto result = platf::dualsense_audio::capture(
-              session->dualsense_audio.stop,
-              [session](std::span<const std::uint8_t> pcm) {
+              audio.stop,
+              [&audio](std::span<const std::uint8_t> pcm) {
                 if (!controller_diagnostics::dualsense_audio_capture_active.exchange(true)) {
                   ++controller_diagnostics::dualsense_audio_capture_starts;
                 }
@@ -1429,24 +1439,40 @@ namespace stream {
                 controller_diagnostics::last_dualsense_audio_packet_ms = controller_diagnostics::now_ms();
                 std::array<std::uint8_t, platf::dualsense_audio::bytes_per_packet> packet {};
                 std::ranges::copy(pcm, packet.begin());
-                auto lock = std::lock_guard {session->dualsense_audio.mutex};
+                auto lock = std::lock_guard {audio.mutex};
                 constexpr std::size_t max_queued_packets = 16;
-                if (session->dualsense_audio.packets.size() >= max_queued_packets) {
-                  session->dualsense_audio.packets.pop_front();
-                  ++session->dualsense_audio.dropped_packets;
+                if (audio.packets.size() >= max_queued_packets) {
+                  audio.packets.pop_front();
+                  ++audio.dropped_packets;
                   ++controller_diagnostics::dualsense_audio_packets_dropped;
                 }
-                session->dualsense_audio.packets.emplace_back(std::move(packet));
+                audio.packets.emplace_back(std::move(packet));
               }
             );
+            audio.capturing.store(false, std::memory_order_release);
+            {
+              auto lock = std::lock_guard {audio.mutex};
+              audio.packets.clear();
+            }
             controller_diagnostics::dualsense_audio_capture_active = false;
-            if (result != 0 && result != 1) ++controller_diagnostics::dualsense_audio_capture_failures;
-            BOOST_LOG(result == 0 || result == 1 ? info : warning)
-              << "DualSense audio capture attempt ended with result " << result;
-            if (result == 0 || session->dualsense_audio.stop.load(std::memory_order_acquire)) break;
-            std::this_thread::sleep_for(1s);
+            if (result == -2) {
+              if (!endpoint_missing) {
+                BOOST_LOG(info) << "DualSense audio endpoint absent; waiting for a virtual DualSense";
+              }
+              endpoint_missing = true;
+            } else {
+              endpoint_missing = false;
+              if (result != 0 && result != 1) ++controller_diagnostics::dualsense_audio_capture_failures;
+              BOOST_LOG(result == 0 || result == 1 ? info : warning)
+                << "DualSense audio capture attempt ended with result " << result;
+              if (result == 0) break;
+            }
+            // Retry after 1 s, waking within 50 ms of stop so teardown never waits out the delay.
+            for (int step = 0; step < 20 && !audio.stop.load(std::memory_order_acquire); ++step) {
+              std::this_thread::sleep_for(50ms);
+            }
           }
-          session->dualsense_audio.active.store(false, std::memory_order_release);
+          audio.active.store(false, std::memory_order_release);
         }};
       }
 #endif
@@ -1491,7 +1517,7 @@ namespace stream {
     auto *plaintext = reinterpret_cast<control_dualsense_audio_t *>(plaintext_buffer.data());
     plaintext->header.type = packetTypes[IDX_DUALSENSE_AUDIO];
     plaintext->header.payloadLength = plaintext_size - sizeof(control_header_v2);
-    plaintext->id = 0;
+    plaintext->id = util::endian::little(session->dualsense_audio.owner);
     plaintext->sequence = util::endian::little(session->dualsense_audio.sequence++);
     plaintext->frame_count = util::endian::little(platf::dualsense_audio::frames_per_packet);
     plaintext->channels = platf::dualsense_audio::channel_count;
@@ -2128,7 +2154,7 @@ namespace stream {
             }
 
 #ifdef _WIN32
-            if (session->dualsense_audio.active.load(std::memory_order_acquire)) {
+            if (session->dualsense_audio.capturing.load(std::memory_order_acquire)) {
               has_realtime_dualsense_audio = true;
               for (int packet_index = 0; packet_index < 8; ++packet_index) {
                 dualsense_audio_packet_t pcm;

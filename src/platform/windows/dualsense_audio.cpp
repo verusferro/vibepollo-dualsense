@@ -109,7 +109,7 @@ namespace platf::dualsense_audio {
 
   int capture(std::atomic_bool &stop, const packet_callback_t &callback) {
     const auto restart_generation = capture_restart_generation.load(std::memory_order_acquire);
-    BOOST_LOG(info) << "DualSense audio WASAPI step: initialize COM";
+    BOOST_LOG(debug) << "DualSense audio WASAPI step: initialize COM";
     const auto com_status = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
     auto com_cleanup = util::fail_guard([com_status]() {
       if (SUCCEEDED(com_status)) CoUninitialize();
@@ -120,7 +120,7 @@ namespace platf::dualsense_audio {
     }
 
     com_ptr_t<IMMDeviceEnumerator> enumerator;
-    BOOST_LOG(info) << "DualSense audio WASAPI step: create endpoint enumerator";
+    BOOST_LOG(debug) << "DualSense audio WASAPI step: create endpoint enumerator";
     auto status = CoCreateInstance(
       __uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL, __uuidof(IMMDeviceEnumerator),
       reinterpret_cast<void **>(enumerator.put())
@@ -131,10 +131,10 @@ namespace platf::dualsense_audio {
     }
 
     com_ptr_t<IMMDevice> endpoint;
-    BOOST_LOG(info) << "DualSense audio WASAPI step: enumerate render endpoints";
+    BOOST_LOG(debug) << "DualSense audio WASAPI step: enumerate render endpoints";
     *endpoint.put() = find_endpoint(enumerator.get());
     if (!endpoint) {
-      BOOST_LOG(warning) << "Apollo Extended DualSense audio endpoint was not found";
+      // Normal while no virtual DualSense exists; the worker logs the transition.
       return -2;
     }
 
@@ -206,11 +206,17 @@ namespace platf::dualsense_audio {
         break;
       }
       const auto wait_status = WaitForSingleObject(event.value, 50);
-      if (wait_status == WAIT_TIMEOUT) continue;
-      if (wait_status != WAIT_OBJECT_0) break;
+      if (wait_status != WAIT_OBJECT_0 && wait_status != WAIT_TIMEOUT) break;
 
+      // Poll on timeouts too: a removed endpoint stops signalling the event, and
+      // GetNextPacketSize is what reports the loss.
       UINT32 next_frames = 0;
-      while (SUCCEEDED(capture_client->GetNextPacketSize(&next_frames)) && next_frames > 0) {
+      while (true) {
+        if (FAILED(capture_client->GetNextPacketSize(&next_frames))) {
+          capture_result = -8;
+          break;
+        }
+        if (next_frames == 0) break;
         BYTE *data = nullptr;
         UINT32 frames = 0;
         DWORD flags = 0;
