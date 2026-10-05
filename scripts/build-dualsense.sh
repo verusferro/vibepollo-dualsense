@@ -9,7 +9,7 @@ root=$(cygpath -m "${1:-$(dirname "$source_dir")}")
 export PATH="/ucrt64/bin:/c/Program Files/nodejs:$root/deps/wix:$PATH"
 export WIX="$root/deps/wix/"
 export BUILD_VERSION=${BUILD_VERSION:-2.0.0+dualsense}
-export BRANCH=${BRANCH:-dualsense-port}
+export BRANCH=${BRANCH:-dualsense-2.0.0}
 cmake -S "$source_dir" -B "$root/build" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DBUILD_WERROR=ON -DBUILD_TESTS=ON -DBUILD_DOCS=OFF \
   -DZLIB="$(cygpath -m /ucrt64/bin/zlib1.dll)" \

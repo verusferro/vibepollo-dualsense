@@ -24,8 +24,13 @@ function Stop-Viiper {
     } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 
+# API on loopback only: Apollo talks to it on 127.0.0.1:3242 and the default ":3242" listens on
+# every interface. USB/IP (3241) keeps its default: VIIPER auto-attaches via "localhost", which
+# may resolve to ::1, so an IPv4-only bind there could break the attach.
+$viiperArgs = 'server --api.addr=127.0.0.1:3242'
+
 function Register-ViiperTask {
-    $taskAction = New-ScheduledTaskAction -Execute $viiper
+    $taskAction = New-ScheduledTaskAction -Execute $viiper -Argument $viiperArgs
     $trigger = New-ScheduledTaskTrigger -AtStartup
     $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
     Register-ScheduledTask -TaskName $taskName -Action $taskAction -Trigger $trigger -Settings $settings -User SYSTEM -RunLevel Highest -Force | Out-Null
@@ -261,6 +266,11 @@ function Invoke-DualSenseRuntime {
         }
         if ($exitCode -ne 0) {
             Write-Warning 'Restart Windows to complete USBip installation.'
+        }
+        # The one thing updated on an existing task of ours: its arguments (older
+        # installs listened on all interfaces). Trigger/settings/principal stay as-is.
+        if ($existing -and @($existing.Actions)[0].Arguments -ne $viiperArgs) {
+            Set-ScheduledTask -TaskName $taskName -Action (New-ScheduledTaskAction -Execute $viiper -Argument $viiperArgs) | Out-Null
         }
         # Preserve an existing (ours) task definition on repair/upgrade -- start only,
         # never Register -Force, so a later MSI action failure cannot roll back onto a

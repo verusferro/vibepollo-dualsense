@@ -28,7 +28,7 @@ function New-Proc([int]$id, [datetime]$startTime) {
     [pscustomobject]@{ Id = $id; StartTime = $startTime; Handle = [intptr]1 } |
         Add-Member -PassThru -MemberType ScriptMethod -Name Dispose -Value {}
 }
-function New-OwnedTask { [pscustomobject]@{ Actions = @([pscustomobject]@{ Execute = $viiper }) } }
+function New-OwnedTask { [pscustomobject]@{ Actions = @([pscustomobject]@{ Execute = $viiper; Arguments = $viiperArgs }) } }
 function New-ForeignTask { [pscustomobject]@{ Actions = @([pscustomobject]@{ Execute = 'C:\Other\viiper.exe' }) } }
 
 function Reset-Stubs {
@@ -48,6 +48,8 @@ function Reset-Stubs {
     $script:startProcFile = $null
     $script:startTaskCount = 0
     $script:registerCount = 0
+    $script:setTaskCount = 0
+    $script:setTaskArgs = $null
     $script:unregisterCount = 0
     $script:removeItemCount = 0
     $script:newItemCount = 0
@@ -66,6 +68,8 @@ function Get-ScheduledTask { [CmdletBinding()] param([string]$TaskName) $script:
 function Stop-ScheduledTask { [CmdletBinding()] param([string]$TaskName) }
 function Unregister-ScheduledTask { [CmdletBinding(SupportsShouldProcess = $true)] param([string]$TaskName) $script:unregisterCount++ }
 function Start-ScheduledTask { [CmdletBinding()] param([string]$TaskName) $script:startTaskCount++ }
+function New-ScheduledTaskAction { [CmdletBinding()] param([string]$Execute, [string]$Argument) [pscustomobject]@{ Execute = $Execute; Arguments = $Argument } }
+function Set-ScheduledTask { [CmdletBinding()] param([string]$TaskName, $Action) $script:setTaskCount++; $script:setTaskArgs = $Action.Arguments }
 function Get-ItemProperty { [CmdletBinding()] param([string]$LiteralPath) $script:owner }
 function Test-Path { [CmdletBinding()] param([Parameter(Position = 0)]$LiteralPath) $script:testPath }
 function Remove-Item { [CmdletBinding()] param([string]$LiteralPath, [switch]$Force) $script:removeItemCount++ }
@@ -269,6 +273,19 @@ $script:existingTask = New-ForeignTask
 Invoke-DualSenseRuntime -Action Restore
 Check 'foreign task NOT regenerated' ($script:registerCount -eq 0)
 Check 'foreign task NOT started' ($script:startTaskCount -eq 0)
+
+Write-Host 'Install: owned task with old (all-interface) arguments gets only its arguments updated'
+Reset-Stubs
+$script:existingTask = [pscustomobject]@{ Actions = @([pscustomobject]@{ Execute = $viiper; Arguments = '' }) }
+Invoke-DualSenseRuntime -Action Install
+Check 'arguments updated to loopback' ($script:setTaskCount -eq 1 -and $script:setTaskArgs -eq $viiperArgs)
+Check 'task not regenerated' ($script:registerCount -eq 0)
+
+Write-Host 'Install: owned task with current arguments is left untouched'
+Reset-Stubs
+$script:existingTask = New-OwnedTask
+Invoke-DualSenseRuntime -Action Install
+Check 'no task update' ($script:setTaskCount -eq 0)
 
 # ===========================================================================
 Write-Host 'Uninstall: owned USBip removed via bounded wrapper (5-min cap)'

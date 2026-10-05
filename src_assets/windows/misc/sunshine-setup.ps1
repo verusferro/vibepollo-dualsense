@@ -557,7 +557,7 @@ if ($Action -eq "install") {
         -Emoji "???"
     Write-Information ""
     & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $RootDir "scripts\dualsense-runtime.ps1") -Action Install
-    if ($LASTEXITCODE -ne 0) { throw "Native DualSense dependency installation failed ($LASTEXITCODE)." }
+    if ($LASTEXITCODE -ne 0) { Write-Warning "Native DualSense dependency installation failed ($LASTEXITCODE); Apollo will log missing dependencies at startup." }
 
 
     # 4. Install service
@@ -641,7 +641,7 @@ if ($Action -eq "install") {
         -Emoji "?"
     Write-Information ""
     & "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -ExecutionPolicy Bypass -File (Join-Path $RootDir "scripts\dualsense-runtime.ps1") -Action Uninstall
-    if ($LASTEXITCODE -ne 0) { throw "Native DualSense dependency removal failed ($LASTEXITCODE)." }
+    if ($LASTEXITCODE -ne 0) { Write-Warning "Native DualSense dependency removal failed ($LASTEXITCODE)." }
 
 
     # 3. Restore NVIDIA preferences
