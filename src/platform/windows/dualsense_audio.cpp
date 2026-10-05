@@ -28,29 +28,6 @@ using namespace std::literals;
 namespace platf::dualsense_audio {
   namespace {
     std::atomic_uint64_t capture_restart_generation {};
-    template<class T>
-    class com_ptr_t {
-    public:
-      ~com_ptr_t() {
-        if (value_) value_->Release();
-      }
-
-      T **put() {
-        if (value_) {
-          value_->Release();
-          value_ = nullptr;
-        }
-        return &value_;
-      }
-
-      T *get() const { return value_; }
-      T *operator->() const { return value_; }
-      explicit operator bool() const { return value_ != nullptr; }
-
-    private:
-      T *value_ = nullptr;
-    };
-
     struct handle_t {
       HANDLE value = nullptr;
       ~handle_t() {
@@ -81,31 +58,31 @@ namespace platf::dualsense_audio {
       return parent_id.data();
     }
 
-    // The parent USB instance id is the authoritative match, and it is what
-    // dualsense_audio_test.cpp keys on. Requiring a friendly name as well made
-    // capture fail wherever usbaudio.sys names the endpoint from Sony's product
-    // string ("Wireless Controller") or a localized "Speakers (...)" prefix,
-    // while diagnostics simultaneously reported the endpoint as present.
-    bool is_viiper_dualsense_endpoint(IMMDevice *device) {
-      return contains_case_insensitive(parent_instance_id(device), L"USB\\VID_054C&PID_0CE6&MI_00");
-    }
-
-    IMMDevice *find_endpoint(IMMDeviceEnumerator *enumerator) {
-      com_ptr_t<IMMDeviceCollection> endpoints;
-      if (FAILED(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, endpoints.put()))) return nullptr;
-
-      UINT count = 0;
-      if (FAILED(endpoints->GetCount(&count))) return nullptr;
-      for (UINT index = 0; index < count; ++index) {
-        IMMDevice *candidate = nullptr;
-        if (SUCCEEDED(endpoints->Item(index, &candidate)) && candidate != nullptr) {
-          if (is_viiper_dualsense_endpoint(candidate)) return candidate;
-          candidate->Release();
-        }
-      }
-      return nullptr;
-    }
   }  // namespace
+
+  // The parent USB instance id is the authoritative match. Requiring a friendly
+  // name as well made capture fail wherever usbaudio.sys names the endpoint from
+  // Sony's product string ("Wireless Controller") or a localized "Speakers (...)"
+  // prefix, while diagnostics simultaneously reported the endpoint as present.
+  bool is_viiper_dualsense_endpoint(IMMDevice *device) {
+    return contains_case_insensitive(parent_instance_id(device), L"USB\\VID_054C&PID_0CE6&MI_00");
+  }
+
+  IMMDevice *find_endpoint(IMMDeviceEnumerator *enumerator) {
+    com_ptr_t<IMMDeviceCollection> endpoints;
+    if (FAILED(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, endpoints.put()))) return nullptr;
+
+    UINT count = 0;
+    if (FAILED(endpoints->GetCount(&count))) return nullptr;
+    for (UINT index = 0; index < count; ++index) {
+      IMMDevice *candidate = nullptr;
+      if (SUCCEEDED(endpoints->Item(index, &candidate)) && candidate != nullptr) {
+        if (is_viiper_dualsense_endpoint(candidate)) return candidate;
+        candidate->Release();
+      }
+    }
+    return nullptr;
+  }
 
   int capture(std::atomic_bool &stop, const packet_callback_t &callback) {
     const auto restart_generation = capture_restart_generation.load(std::memory_order_acquire);

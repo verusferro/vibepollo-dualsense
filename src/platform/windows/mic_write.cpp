@@ -308,15 +308,13 @@ namespace platf::audio {
       BOOST_LOG(warning) << "[mic] Steam mic render endpoint ["sv << target_device_name
                          << "] is present but inactive — attempting to re-enable it."sv;
       if (try_enable_endpoint(inactive_id)) {
-        // Endpoint visibility/state propagation through MMDevice is asynchronous;
-        // poll for the endpoint to surface as ACTIVE rather than assuming a delay.
-        for (int attempt = 0; attempt < 20; ++attempt) {
-          if (search_mask(DEVICE_STATE_ACTIVE, out_device_id)) {
-            BOOST_LOG(info) << "[mic] re-enabled and found Steam mic render endpoint: "sv << target_device_name;
-            return true;
-          }
-          std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        // State propagation through MMDevice is asynchronous and this runs on the
+        // control thread, so check once and let the caller's retry backoff pick it up.
+        if (search_mask(DEVICE_STATE_ACTIVE, out_device_id)) {
+          BOOST_LOG(info) << "[mic] re-enabled and found Steam mic render endpoint: "sv << target_device_name;
+          return true;
         }
+        return false;
       }
       BOOST_LOG(warning) << "[mic] could not re-enable the Steam mic render endpoint — enable "
                             "'Speakers (Steam Streaming Microphone)' in Windows Sound settings, or "

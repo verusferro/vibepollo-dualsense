@@ -27,26 +27,6 @@
 
 namespace platf::dualsense_audio {
   namespace {
-    template<class T>
-    class com_ptr_t {
-    public:
-      ~com_ptr_t() { reset(); }
-      T **put() {
-        reset();
-        return &value_;
-      }
-      void reset() {
-        if (value_) value_->Release();
-        value_ = nullptr;
-      }
-      T *get() const { return value_; }
-      T *operator->() const { return value_; }
-      explicit operator bool() const { return value_ != nullptr; }
-
-    private:
-      T *value_ = nullptr;
-    };
-
     class com_scope_t {
     public:
       com_scope_t(): status_(CoInitializeEx(nullptr, COINIT_MULTITHREADED)) {}
@@ -58,39 +38,12 @@ namespace platf::dualsense_audio {
     private:
       HRESULT status_;
     };
-
-    bool contains_case_insensitive(std::wstring_view text, std::wstring_view wanted) {
-      return std::search(
-               text.begin(), text.end(), wanted.begin(), wanted.end(),
-               [](wchar_t left, wchar_t right) { return std::towlower(left) == std::towlower(right); }
-             ) != text.end();
-    }
-
     std::string to_utf8(std::wstring_view text) {
       if (text.empty()) return {};
       const auto size = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
       std::string result(size, '\0');
       WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), result.data(), size, nullptr, nullptr);
       return result;
-    }
-
-    std::wstring parent_instance_id(IMMDevice *device) {
-      LPWSTR endpoint_id = nullptr;
-      if (FAILED(device->GetId(&endpoint_id)) || !endpoint_id) return {};
-      std::wstring instance_id = L"SWD\\MMDEVAPI\\";
-      instance_id += endpoint_id;
-      CoTaskMemFree(endpoint_id);
-      DEVINST endpoint_node = 0;
-      if (CM_Locate_DevNodeW(&endpoint_node, instance_id.data(), CM_LOCATE_DEVNODE_NORMAL) != CR_SUCCESS) return {};
-      DEVINST parent_node = 0;
-      if (CM_Get_Parent(&parent_node, endpoint_node, 0) != CR_SUCCESS) return {};
-      std::array<wchar_t, MAX_DEVICE_ID_LEN> parent_id {};
-      if (CM_Get_Device_IDW(parent_node, parent_id.data(), static_cast<ULONG>(parent_id.size()), 0) != CR_SUCCESS) return {};
-      return parent_id.data();
-    }
-
-    bool is_viiper_target(IMMDevice *device) {
-      return contains_case_insensitive(parent_instance_id(device), L"USB\\VID_054C&PID_0CE6&MI_00");
     }
 
     bool is_target(IMMDevice *device, std::wstring *friendly_name = nullptr) {
@@ -101,30 +54,10 @@ namespace platf::dualsense_audio {
       const auto name_status = properties->GetValue(PKEY_Device_FriendlyName, &name);
       const auto has_name = SUCCEEDED(name_status) && name.vt == VT_LPWSTR && name.pwszVal;
 
-      const auto matches = is_viiper_target(device);
+      const auto matches = is_viiper_dualsense_endpoint(device);
       if (matches && friendly_name && has_name) *friendly_name = name.pwszVal;
       PropVariantClear(&name);
       return matches;
-    }
-
-    IMMDevice *find_target(IMMDeviceEnumerator *enumerator, std::wstring *friendly_name = nullptr) {
-      com_ptr_t<IMMDeviceCollection> devices;
-      if (FAILED(enumerator->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, devices.put()))) return nullptr;
-      UINT count = 0;
-      devices->GetCount(&count);
-      // Tests and the Windows mirror must use the actual VIIPER USB audio
-      // function. No persistent ROOT fallback is installed.
-      for (UINT index = 0; index < count; ++index) {
-        IMMDevice *device = nullptr;
-        if (SUCCEEDED(devices->Item(index, &device)) && device) {
-          if (is_viiper_target(device)) {
-            (void) is_target(device, friendly_name);
-            return device;
-          }
-          device->Release();
-        }
-      }
-      return nullptr;
     }
 
     IMMDevice *find_mirror_source(IMMDeviceEnumerator *enumerator) {
@@ -222,7 +155,7 @@ namespace platf::dualsense_audio {
       if (!source) return -22;
       const auto source_id = device_id(source.get());
       com_ptr_t<IMMDevice> target;
-      *target.put() = find_target(enumerator.get());
+      *target.put() = find_endpoint(enumerator.get());
       if (!target) return -23;
 
       com_ptr_t<IAudioClient> capture_client;
@@ -356,7 +289,8 @@ namespace platf::dualsense_audio {
                                 __uuidof(IMMDeviceEnumerator), reinterpret_cast<void **>(enumerator.put())))) return info;
     com_ptr_t<IMMDevice> endpoint;
     std::wstring name;
-    *endpoint.put() = find_target(enumerator.get(), &name);
+    *endpoint.put() = find_endpoint(enumerator.get());
+    if (endpoint) (void) is_target(endpoint.get(), &name);
     if (!endpoint) return info;
 
     info.present = true;
@@ -438,7 +372,7 @@ namespace platf::dualsense_audio {
     if (FAILED(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr, CLSCTX_ALL,
                                 __uuidof(IMMDeviceEnumerator), reinterpret_cast<void **>(enumerator.put())))) return -3;
     com_ptr_t<IMMDevice> endpoint;
-    *endpoint.put() = find_target(enumerator.get());
+    *endpoint.put() = find_endpoint(enumerator.get());
     if (!endpoint) return -4;
 
     com_ptr_t<IAudioClient> client;

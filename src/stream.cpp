@@ -698,6 +698,7 @@ namespace stream {
       std::uint64_t dropped_packets = 0;
     } dualsense_audio;
 
+    static constexpr auto mic_init_retry_backoff = std::chrono::seconds(5);
     struct {
       std::unique_ptr<OpusDecoder, void (*)(OpusDecoder *)> decoder {nullptr, opus_decoder_destroy};
       std::unique_ptr<platf::audio::mic_write_wasapi_t> sink;
@@ -709,6 +710,7 @@ namespace stream {
       std::uint64_t decode_errors = 0;
       std::mutex mutex;  ///< guards the fields above: teardown runs off the control thread
       bool closed = false;  ///< set by close_microphone(); late packets are dropped
+      std::chrono::steady_clock::time_point retry_after {};  ///< drop packets until then after a failed init
     } microphone;
 #endif
 
@@ -1529,8 +1531,8 @@ namespace stream {
       encrypted_payload;
     const auto payload = encode_control(session, util::view(plaintext_buffer), encrypted_payload);
     // Keep this real-time stream independent of the reliable control sequence.
-    // The client has a small sequence-aware reorder window for the occasional
-    // packet that crosses another one in flight.
+    // The client drops late (older-sequence) packets rather than reordering,
+    // so an occasional packet that crosses another in flight is discarded.
     const auto result = session->broadcast_ref->control_server.send(payload, session->control.peer, false, ENET_PACKET_FLAG_UNSEQUENCED);
     if (result == 0) ++controller_diagnostics::dualsense_audio_packets_sent;
     return result;
@@ -1808,6 +1810,11 @@ namespace stream {
         return;
       }
       if (!mic.decoder || !mic.sink) {
+        // A failed init drops packets until the backoff expires: init does COM/driver
+        // work and this runs on the control thread that also carries input.
+        if (std::chrono::steady_clock::now() < mic.retry_after) {
+          return;
+        }
         int opus_error = OPUS_OK;
         mic.decoder.reset(opus_decoder_create(48000, 1, &opus_error));
         if (!mic.decoder || opus_error != OPUS_OK) {
@@ -1823,7 +1830,8 @@ namespace stream {
           controller_diagnostics::microphone_driver_checked = true;
           controller_diagnostics::microphone_driver_found = false;
           mic.decoder.reset();
-          BOOST_LOG(warning) << "[mic] Steam Streaming Microphone endpoint unavailable"sv;
+          mic.retry_after = std::chrono::steady_clock::now() + session_t::mic_init_retry_backoff;
+          BOOST_LOG(warning) << "[mic] Steam Streaming Microphone endpoint unavailable; retrying in 5 s"sv;
           return;
         }
         controller_diagnostics::microphone_driver_found = true;

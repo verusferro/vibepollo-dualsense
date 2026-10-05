@@ -10,6 +10,9 @@
 #include <span>
 #include <string>
 
+struct IMMDevice;
+struct IMMDeviceEnumerator;
+
 namespace platf::dualsense_audio {
   constexpr std::uint32_t sample_rate = 48000;
   constexpr std::uint16_t channel_count = 4;
@@ -19,6 +22,32 @@ namespace platf::dualsense_audio {
   constexpr std::size_t bytes_per_packet = frames_per_packet * bytes_per_frame;
 
   using packet_callback_t = std::function<void(std::span<const std::uint8_t>)>;
+
+  template<class T>
+  class com_ptr_t {
+  public:
+    ~com_ptr_t() { reset(); }
+    T **put() {
+      reset();
+      return &value_;
+    }
+    void reset() {
+      if (value_) value_->Release();
+      value_ = nullptr;
+    }
+    T *get() const { return value_; }
+    T *operator->() const { return value_; }
+    explicit operator bool() const { return value_ != nullptr; }
+
+  private:
+    T *value_ = nullptr;
+  };
+
+  /** True when the endpoint belongs to the VIIPER USB DualSense audio function. */
+  bool is_viiper_dualsense_endpoint(IMMDevice *device);
+
+  /** First active render endpoint matching is_viiper_dualsense_endpoint; caller releases. */
+  IMMDevice *find_endpoint(IMMDeviceEnumerator *enumerator);
 
   struct endpoint_info_t {
     bool present = false;

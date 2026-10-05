@@ -1,7 +1,7 @@
 // Standalone Windows regression, run by scripts/build-dualsense.sh.
 // Exercises the production rendering loop with failure-injectable COM clients;
-// never opens a physical audio endpoint. Logging and the unused restart hook
-// are stubbed only to avoid linking unrelated application infrastructure.
+// never opens a physical audio endpoint. Logging, the unused restart hook and the
+// endpoint matcher are stubbed only to avoid linking unrelated application infrastructure.
 
 #include <initguid.h>
 #include <sstream>
@@ -11,6 +11,8 @@
 #include "src/platform/windows/dualsense_audio_test.cpp"
 namespace platf::dualsense_audio {
   void request_capture_restart() {}
+  bool is_viiper_dualsense_endpoint(IMMDevice *) { return false; }
+  IMMDevice *find_endpoint(IMMDeviceEnumerator *) { return nullptr; }
 }
 
 #include <cassert>

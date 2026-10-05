@@ -3188,11 +3188,19 @@ namespace platf::audio {
   public:
 
     /**
-     * @brief Installs the Steam Streaming Speakers driver, if present.
-     * @return `true` if installation was successful.
+     * @brief Installs whichever of the Steam Streaming Speakers/Microphone drivers is missing.
+     * @return `true` if every missing endpoint was installed (or none was missing).
      */
     bool install_steam_audio_drivers() {
 #ifdef STEAM_DRIVER_SUBDIR
+      // DiInstallDriverW fails with ERROR_NO_MORE_ITEMS for an already installed driver,
+      // so only install the endpoints that are actually missing.
+      const bool need_speakers = !find_device_id({{match_field_e::adapter_friendly_name, L"Steam Streaming Speakers"}});
+      const bool need_microphone = !find_device_id({{match_field_e::adapter_friendly_name, L"Steam Streaming Microphone"}});
+      if (!need_speakers && !need_microphone) {
+        return true;
+      }
+
       // MinGW's libnewdev.a is missing DiInstallDriverW() even though the headers have it,
       // so we have to load it at runtime. It's Vista or later, so it will always be available.
       auto newdev = LoadLibraryExW(L"newdev.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
@@ -3248,8 +3256,8 @@ namespace platf::audio {
         return false;
       };
 
-      const bool speakers_installed = install_driver(STEAM_SPEAKERS_DRIVER_PATH, "Steam Streaming Speakers");
-      const bool microphone_installed = install_driver(STEAM_MICROPHONE_DRIVER_PATH, "Steam Streaming Microphone");
+      const bool speakers_installed = need_speakers && install_driver(STEAM_SPEAKERS_DRIVER_PATH, "Steam Streaming Speakers");
+      const bool microphone_installed = need_microphone && install_driver(STEAM_MICROPHONE_DRIVER_PATH, "Steam Streaming Microphone");
       if (speakers_installed || microphone_installed) {
 
         // Wait for 5 seconds to allow the audio subsystem to reconfigure things before
@@ -3292,7 +3300,7 @@ namespace platf::audio {
             policy->SetDefaultEndpoint(old_id.c_str(), role);
           }
         }
-        return speakers_installed && microphone_installed;
+        return (speakers_installed || !need_speakers) && (microphone_installed || !need_microphone);
       }
       return false;
 #else
