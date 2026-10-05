@@ -39,6 +39,9 @@ namespace platf::viiper_dualsense {
     // silent local peer can't stall runtime_available() or teardown forever.
     constexpr int connect_timeout_ms = 2000;
     constexpr int request_timeout_ms = 3000;
+    // A stalled VIIPER stops reading the stream; bound each streaming send so
+    // it fails instead of blocking forever while holding send_mutex_.
+    constexpr DWORD stream_send_timeout_ms = 1000;
 
     class winsock_t {
     public:
@@ -127,6 +130,8 @@ namespace platf::viiper_dualsense {
       BOOL no_delay = TRUE;
       setsockopt(socket_handle, IPPROTO_TCP, TCP_NODELAY,
                  reinterpret_cast<const char *>(&no_delay), sizeof(no_delay));
+      setsockopt(socket_handle, SOL_SOCKET, SO_SNDTIMEO,
+                 reinterpret_cast<const char *>(&stream_send_timeout_ms), sizeof(stream_send_timeout_ms));
       return socket_handle;
     }
 
@@ -416,8 +421,17 @@ namespace platf::viiper_dualsense {
         // be re-read here rather than trusted from the check above.
         if (stream_ == INVALID_SOCKET) return false;
         const auto sent = send_all(stream_, frame.data(), frame.size());
-        if (!sent) running_ = false;
+        if (!sent) mark_dead("state submit failed");
         return sent;
+      }
+
+      // The first failure stops the device for good (no reconnect); say so once.
+      // Teardown clears running_ first, so a normal close stays silent.
+      void mark_dead(const char *reason) {
+        if (running_.exchange(false)) {
+          BOOST_LOG(error) << "VIIPER DualSense bus " << bus_id_ << " device " << device_id_
+                           << " is dead: " << reason;
+        }
       }
 
       void read_feedback() {
@@ -450,7 +464,7 @@ namespace platf::viiper_dualsense {
             if (callback_) callback_(raw);
           }
         }
-        running_ = false;
+        mark_dead("feedback stream closed");
       }
 
       void cleanup_device() {
