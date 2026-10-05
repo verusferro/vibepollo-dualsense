@@ -26,9 +26,9 @@
 #include "src/platform/common.h"
 #include "vhf_gamepad.h"
 #include "vhf_gamepad_policy.h"
-#include "src/platform/virtualhid_input.h"
 #include "dualsense_audio.h"
 #include "viiper_dualsense.h"
+#include "viiper_gamepad.h"
 
 #ifdef __MINGW32__
 // DECLARE_HANDLE(HSYNTHETICPOINTERDEVICE);
@@ -525,7 +525,7 @@ namespace platf {
 
     // Slots are allocated one at a time, so both backends can own gamepads simultaneously.
     std::array<gamepad_backend_e, MAX_GAMEPADS> gamepad_backend {};
-    virtualhid::input_context_t virtualhid;
+    viiper_gamepad::slots_t viiper;
 
     decltype(CreateSyntheticPointerDevice) *fnCreateSyntheticPointerDevice;
     decltype(InjectSyntheticPointerInput) *fnInjectSyntheticPointerInput;
@@ -631,6 +631,11 @@ namespace platf {
   }  // namespace
 
   input_t input() {
+    // VIIPER can lose its bus bookkeeping while usbip-win2 still retains the
+    // imported USB composite device. No client exists while the global input
+    // context is being constructed, so every such import is necessarily stale.
+    viiper_dualsense::cleanup_orphaned_devices();
+
     input_t result {new input_raw_t {}};
     auto &raw = *(input_raw_t *) result.get();
 
@@ -1370,7 +1375,7 @@ namespace platf {
       BOOST_LOG(info) << "Gamepad " << id.globalIndex << " will be a native USB DualSense controller ("
                       << (config::input.gamepad == "ds5"sv ? "manual selection"sv : "auto-selected by client-reported type"sv)
                       << ")"sv;
-      return virtualhid::alloc_gamepad(raw->virtualhid, id, metadata, std::move(feedback_queue));
+      return viiper_gamepad::alloc_gamepad(raw->viiper, id, metadata, std::move(feedback_queue));
     }
 
     if (id.globalIndex < 0 || id.globalIndex >= MAX_GAMEPADS) {
@@ -1426,9 +1431,6 @@ namespace platf {
     } else if (config::input.gamepad == "ds4"sv) {
       BOOST_LOG(info) << "Gamepad " << id.globalIndex << " will be DualShock 4 controller (manual selection)"sv;
       selectedGamepadType = DualShock4Wired;
-    } else if (metadata.type == LI_CTYPE_PS4_EXTENDED && config::input.ds4_client_profile == "x360"sv) {
-      BOOST_LOG(info) << "Gamepad " << id.globalIndex << " will be Xbox 360 controller (client DualShock 4 profile)"sv;
-      selectedGamepadType = Xbox360Wired;
     } else if (metadata.type == LI_CTYPE_PS || metadata.type == LI_CTYPE_PS4_EXTENDED) {
       BOOST_LOG(info) << "Gamepad " << id.globalIndex << " will be DualShock 4 controller (auto-selected by client-reported type)"sv;
       selectedGamepadType = DualShock4Wired;
@@ -1476,8 +1478,8 @@ namespace platf {
   void free_gamepad(input_t &input, int nr) {
     auto raw = (input_raw_t *) input.get();
 
-    if (virtualhid::has_gamepad(raw->virtualhid, nr)) {
-      virtualhid::free_gamepad(raw->virtualhid, nr);
+    if (viiper_gamepad::has_gamepad(raw->viiper, nr)) {
+      viiper_gamepad::free_gamepad(raw->viiper, nr);
       return;
     }
 
@@ -1781,8 +1783,8 @@ namespace platf {
   void gamepad_update(input_t &input, int nr, const gamepad_state_t &gamepad_state) {
     auto raw = (input_raw_t *) input.get();
 
-    if (virtualhid::has_gamepad(raw->virtualhid, nr)) {
-      virtualhid::gamepad_update(raw->virtualhid, nr, gamepad_state);
+    if (viiper_gamepad::has_gamepad(raw->viiper, nr)) {
+      viiper_gamepad::gamepad_update(raw->viiper, nr, gamepad_state);
       return;
     }
 
@@ -1825,8 +1827,8 @@ namespace platf {
   void gamepad_touch(input_t &input, const gamepad_touch_t &touch) {
     auto raw = (input_raw_t *) input.get();
 
-    if (virtualhid::has_gamepad(raw->virtualhid, touch.id.globalIndex)) {
-      virtualhid::gamepad_touch(raw->virtualhid, touch);
+    if (viiper_gamepad::has_gamepad(raw->viiper, touch.id.globalIndex)) {
+      viiper_gamepad::gamepad_touch(raw->viiper, touch);
       return;
     }
 
@@ -1944,8 +1946,8 @@ namespace platf {
   void gamepad_motion(input_t &input, const gamepad_motion_t &motion) {
     auto raw = (input_raw_t *) input.get();
 
-    if (virtualhid::has_gamepad(raw->virtualhid, motion.id.globalIndex)) {
-      virtualhid::gamepad_motion(raw->virtualhid, motion);
+    if (viiper_gamepad::has_gamepad(raw->viiper, motion.id.globalIndex)) {
+      viiper_gamepad::gamepad_motion(raw->viiper, motion);
       return;
     }
 
@@ -1991,8 +1993,9 @@ namespace platf {
   void gamepad_battery(input_t &input, const gamepad_battery_t &battery) {
     auto raw = (input_raw_t *) input.get();
 
-    if (virtualhid::has_gamepad(raw->virtualhid, battery.id.globalIndex)) {
-      virtualhid::gamepad_battery(raw->virtualhid, battery);
+    // VIIPER exposes battery metadata from its USB device profile; there is no
+    // dynamic battery update.
+    if (viiper_gamepad::has_gamepad(raw->viiper, battery.id.globalIndex)) {
       return;
     }
 
@@ -2097,7 +2100,7 @@ namespace platf {
     auto enabled = raw->vigem != nullptr && raw->vigem->available();
     auto reason = enabled ? "" : "gamepads.vigem-not-available";
     auto dualsense_enabled = viiper_dualsense::runtime_available();
-    auto dualsense_reason = dualsense_enabled ? "" : "gamepads.virtualhid-not-available";
+    auto dualsense_reason = dualsense_enabled ? "" : "gamepads.viiper-not-available";
 
     auto vhf_enabled = raw->vhf != nullptr && raw->vhf->available();
     auto vhf_reason = vhf_enabled ? "" : "gamepads.vhf-not-available";

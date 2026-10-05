@@ -53,24 +53,6 @@ elseif(UNIX)
     endif()
 endif()
 
-if(WIN32)
-    set(LIBVIRTUALHID_SOURCE_DIR "${CMAKE_SOURCE_DIR}/third-party/libvirtualhid")
-    set(LIBVIRTUALHID_APOLLO_PATCH "${CMAKE_SOURCE_DIR}/patches/libvirtualhid-dualsense-motion.patch")
-    file(READ "${LIBVIRTUALHID_SOURCE_DIR}/src/core/report.cpp" LIBVIRTUALHID_REPORT_SOURCE)
-    string(FIND "${LIBVIRTUALHID_REPORT_SOURCE}" "dualsense_sensor_timestamp" LIBVIRTUALHID_APOLLO_PATCH_MARKER)
-    if(LIBVIRTUALHID_APOLLO_PATCH_MARKER EQUAL -1)
-        execute_process(COMMAND git apply --ignore-space-change --ignore-whitespace "${LIBVIRTUALHID_APOLLO_PATCH}"
-            WORKING_DIRECTORY "${LIBVIRTUALHID_SOURCE_DIR}"
-            COMMAND_ERROR_IS_FATAL ANY)
-    endif()
-    unset(LIBVIRTUALHID_REPORT_SOURCE)
-    add_subdirectory("${LIBVIRTUALHID_SOURCE_DIR}")
-    list(APPEND SUNSHINE_EXTERNAL_LIBRARIES libvirtualhid::libvirtualhid)
-    list(APPEND PLATFORM_TARGET_FILES
-        "${CMAKE_SOURCE_DIR}/src/platform/virtualhid_input.h"
-        "${CMAKE_SOURCE_DIR}/src/platform/virtualhid_input.cpp")
-endif()
-
 include_directories(BEFORE SYSTEM "${CMAKE_SOURCE_DIR}/third-party/nv-codec-headers/include")
 file(GLOB NVENC_SOURCES CONFIGURE_DEPENDS "src/nvenc/*.cpp" "src/nvenc/*.h")
 list(APPEND PLATFORM_TARGET_FILES ${NVENC_SOURCES})

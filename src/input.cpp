@@ -1086,19 +1086,6 @@ namespace input {
       if (requested < 1 || requested > 3) {
         requested = packet->type == LI_CTYPE_PS ? 2 : 1;
       }
-      switch (requested_mode) {
-        case platf::LI_CCAP_EXTENDED_EMULATION_XBOX:
-          controller_type = LI_CTYPE_XBOX;
-          break;
-        case platf::LI_CCAP_EXTENDED_EMULATION_DS4:
-          controller_type = platf::LI_CTYPE_PS4_EXTENDED;
-          break;
-        case platf::LI_CCAP_EXTENDED_EMULATION_DS5:
-          controller_type = platf::LI_CTYPE_PS5_EXTENDED;
-          break;
-        default:
-          break;
-      }
       // The mode bits overlay LI_CCAP_DUAL_TOUCHPAD; strip them with the magic.
       capabilities &= ~(platf::LI_CCAP_EXTENDED_EMULATION_MASK | platf::LI_CCAP_EXTENDED_EMULATION_MODE_MASK);
       accepted = requested;

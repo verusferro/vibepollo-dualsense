@@ -251,6 +251,8 @@ set(PLATFORM_TARGET_FILES
         "${CMAKE_SOURCE_DIR}/src/platform/windows/dualsense_audio_test.cpp"
         "${CMAKE_SOURCE_DIR}/src/platform/windows/viiper_dualsense.h"
         "${CMAKE_SOURCE_DIR}/src/platform/windows/viiper_dualsense.cpp"
+        "${CMAKE_SOURCE_DIR}/src/platform/windows/viiper_gamepad.h"
+        "${CMAKE_SOURCE_DIR}/src/platform/windows/viiper_gamepad.cpp"
         "${CMAKE_SOURCE_DIR}/src/platform/windows/display.h"
         "${CMAKE_SOURCE_DIR}/src/platform/windows/display_base.cpp"
         "${CMAKE_SOURCE_DIR}/src/platform/windows/nv_truehdr.h"
