@@ -1,3 +1,68 @@
+# Vibepollo DualSense
+
+This is [Vibepollo](https://github.com/Nonary/Vibepollo) 2.0.0 (Windows host) with native DualSense support from [Apollo-Extended](https://github.com/Taveszfito/Apollo-Extended). Everything else is the same as upstream Vibepollo. The original Vibepollo readme follows below.
+
+## DualSense features
+
+The host creates a virtual USB DualSense through [VIIPER](https://github.com/hbashton/VIIPER) and [usbip-win2](https://github.com/vadimgrn/usbip-win2). Games see a real DualSense with:
+
+- Adaptive triggers, rumble and HD haptics
+- The controller speaker and headset jack (4-channel controller audio)
+- Touchpad, gyro and accelerometer, lightbar and player LEDs
+- The controller microphone, sent to the host's Steam Streaming Microphone
+
+You need a client that supports the Apollo Extended protocol: [Moonlight Nonary Extended](https://github.com/verusferro/moonlight-nonary-extended) (Windows, Linux), [Moonlight Extended](https://github.com/Taveszfito/moonlight-extended) or [Artemis Android Extended](https://github.com/Taveszfito/moonlight-android).
+
+### Settings
+
+- Settings → Input → Emulated Gamepad Type: **DS5 (PS5)**, or **Automatic** with a client that tells the host which controller it has. The host setting has priority over the client. (The "Vibepollo Virtual Gamepad" DS5 option is upstream's own driver, not this one.)
+- For the microphone, install Steam's **Steam Streaming Microphone** driver (Steam Remote Play installs it). Then select it as the recording device in the game or voice app.
+- If a game supports DualSense natively, turn off Steam Input for it. Otherwise Steam can replace the DualSense with an Xbox controller.
+- The Maintenance page shows controller diagnostics and has speaker and haptics test tones.
+
+### Limits
+
+- The battery level is not forwarded. The virtual controller always shows a fixed USB profile.
+- Controller speaker and haptics audio go to one DualSense only.
+- An official Vibepollo update replaces this build and removes DualSense support.
+
+### Install notes
+
+- The installer is not signed, so Windows SmartScreen warns you.
+- It installs VIIPER v0.0.6 and usbip-win2 0.9.7.7. Do not update usbip-win2 to 0.9.7.8.
+- VIIPER runs as SYSTEM through the `ApolloExtendedVIIPER` startup task. Its API listens only on 127.0.0.1:3242. Keep Windows Firewall blocking ports 3241 and 3242.
+- Restart Windows after the first install, when usbip-win2 installs its driver.
+- If the DualSense runtime fails to install, the rest of the install continues. Vibepollo then logs the missing part at startup.
+
+## Build (Windows x64)
+
+Install:
+- [MSYS2](https://www.msys2.org) at `C:\msys64`, with the UCRT64 packages from [docs/building.md](docs/building.md#windows)
+- [Node.js](https://nodejs.org) at `C:\Program Files\nodejs`
+- .NET Framework 3.5 (WiX 3 needs it)
+- Git
+
+In a Command Prompt:
+
+```bat
+git clone https://github.com/verusferro/vibepollo-dualsense.git C:\vp\source
+cd C:\vp\source
+git -c submodule.third-party/build-deps.update=none submodule update --init --recursive
+powershell -ExecutionPolicy Bypass -File scripts\fetch-dualsense-deps.ps1 -Root C:\vp
+```
+
+The `build-deps` submodule is skipped because one of its nested submodules cannot be downloaded, and the build does not need it. `fetch-dualsense-deps.ps1` downloads about 215 MB of pinned build dependencies into `C:\vp\deps`.
+
+Then, in the **MSYS2 UCRT64** shell:
+
+```bash
+bash /c/vp/source/scripts/build-dualsense.sh /c/vp
+```
+
+The script builds the installer and runs the DualSense tests. The installer is `C:\vp\build\cpack_artifacts\VibepolloSetup.exe`. Back up your Vibepollo config and close all streams before you run it as administrator.
+
+---
+
 # Vibepollo
 
 ## What is Vibepollo?
