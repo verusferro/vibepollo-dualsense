@@ -9,7 +9,10 @@ root=$(cygpath -m "${1:-$(dirname "$source_dir")}")
 export PATH="/ucrt64/bin:/c/Program Files/nodejs:$root/deps/wix:$PATH"
 export WIX="$root/deps/wix/"
 export BUILD_VERSION=${BUILD_VERSION:-2.0.0+dualsense}
-export BRANCH=${BRANCH:-dualsense-2.0.0}
+export BRANCH=${BRANCH:-main}
+# Prepared FFmpeg is optional; without it CMake downloads one itself.
+ffmpeg_args=()
+[[ -d $root/deps/ffmpeg ]] && ffmpeg_args=(-DFFMPEG_PREPARED_BINARIES="$root/deps/ffmpeg")
 cmake -S "$source_dir" -B "$root/build" -G Ninja \
   -DCMAKE_BUILD_TYPE=Release -DBUILD_WERROR=ON -DBUILD_TESTS=ON -DBUILD_DOCS=OFF \
   -DZLIB="$(cygpath -m /ucrt64/bin/zlib1.dll)" \
@@ -20,7 +23,7 @@ cmake -S "$source_dir" -B "$root/build" -G Ninja \
   -DWEBRTC_LIBRARY="$root/deps/webrtc/lib/libwebrtc.dll.a" \
   -DSUNSHINE_LIBVIRTUALDISPLAY_PREBUILT_DIR="$root/deps/display/libvirtualdisplay-1.6.3-windows-x64" \
   -DSUNSHINE_TRUEHDR_RUNTIME_DIR="$root/deps/truehdr" -DSUNSHINE_REQUIRE_TRUEHDR_RUNTIME=ON \
-  -DFFMPEG_PREPARED_BINARIES="$root/deps/ffmpeg" \
+  ${ffmpeg_args[@]+"${ffmpeg_args[@]}"} \
   -DSUNSHINE_NPM_EXECUTABLE="${SUNSHINE_NPM_EXECUTABLE:-C:/Program Files/nodejs/npm.cmd}" \
   -DSUNSHINE_ASSETS_DIR=assets \
   -DSUNSHINE_BUNDLE_VHF_GAMEPAD_DRIVER=ON -DSUNSHINE_LIBVIRTUALGAMEPAD_PREBUILT_DIR="$root/deps/vhf" \
