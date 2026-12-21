@@ -3697,10 +3697,12 @@ namespace nvhttp {
         color_app_ctx ? color_app_ctx->config_overrides : std::unordered_map<std::string, std::string> {},
         verified_client->config_overrides
       );
-      launch_session->prefer_sdr_10bit = rtsp_stream::hdr_request_policy::resolve_prefer_10bit_sdr(
-        verified_client->prefer_10bit_sdr,
-        use_app_color_preference && color_app_ctx ? color_app_ctx->prefer_10bit_sdr : std::nullopt
-      );
+      // A client that asks for 10-bit SDR itself also wins over the application's choice.
+      launch_session->prefer_sdr_10bit = util::from_view(get_arg(args, "prefer10BitSdr", "0")) ||
+                                         rtsp_stream::hdr_request_policy::resolve_prefer_10bit_sdr(
+                                           verified_client->prefer_10bit_sdr,
+                                           use_app_color_preference && color_app_ctx ? color_app_ctx->prefer_10bit_sdr : std::nullopt
+                                         );
 #if defined(_WIN32) || defined(__linux__)
       {
         const auto hdr_request = rtsp_stream::hdr_request_policy::apply(
