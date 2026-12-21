@@ -87,6 +87,9 @@ namespace platf::gamepad {
     } else if (config::input.gamepad == "switch"sv) {
       BOOST_LOG(info) << "Gamepad " << id.globalIndex << " will be Nintendo Pro controller (manual selection)"sv;
       selectedGamepadType = SwitchProWired;
+    } else if (metadata.type == 0xD4) {  // Extension of our Moonlight fork: the user chose DualShock 4 on the client.
+      BOOST_LOG(info) << "Gamepad " << id.globalIndex << " will be DualShock 4 controller (requested by client)"sv;
+      selectedGamepadType = DualShock4Wired;
     } else if (metadata.type == LI_CTYPE_XBOX) {
       BOOST_LOG(info) << "Gamepad " << id.globalIndex << " will be Xbox One controller (auto-selected by client-reported type)"sv;
       selectedGamepadType = XboxOneWired;
