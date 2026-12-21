@@ -1,5 +1,12 @@
 # Vibepollo
 
+> **Fork of [Nonary/Vibepollo](https://github.com/Nonary/Vibepollo)** with extra DualSense support on Linux hosts:
+> player LEDs, mute LED, LED brightness and volumes go to the client, the headphone jack state comes back,
+> and several DualSenses no longer compete for one USB audio slot. Needs the
+> [matching client](https://github.com/verusferro/moonlight-nonary-extended) for the first two.
+> The client can also ask for a DualShock 4 (Linux) and for 10-bit SDR.
+> The old Windows fork is in branch `windows-2026`.
+
 ## What is Vibepollo?
 
 Vibepollo is an AI‑enhanced version of Apollo, a popular remote streaming application. It intends to integrate all scripts from myself (Nonary) and more.
