@@ -110,7 +110,8 @@ namespace platf {
   }
 
   void gamepad_audio_status(input_t &input, const gamepad_audio_status_t &status) {
-    // Only the Windows composite USB DualSense backend exposes byte 54 jack status.
+    auto raw = (input_raw_t *) input.get();
+    platf::gamepad::audio_status(raw, status);
   }
 
   void gamepad_attributes(input_t &input, const steam_controller_attributes_t &attributes) {

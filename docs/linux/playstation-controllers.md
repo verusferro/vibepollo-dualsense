@@ -102,6 +102,11 @@ them in the binary (`moonlight --haptics-license`). No SAxense code is linked in
 Vibepollo or Inputtino. Controllers without a matching audio renderer retain
 ordinary rumble. Microphone audio is outside this extension.
 
+Clients that negotiate feature flag `0x10` also receive player LEDs, LED
+brightness, the mute LED and the speaker and headphone volumes (`0x5506`), and
+can report the state of the controller's 3.5 mm jack (`0x5500000A`). Both work
+with the composite driver and with UHID.
+
 Test channel extraction/packet validation with `test_ds5_haptics`, and test the
 client resampler/worker using Moonlight's `tests/haptics/haptics.pro`. Validation
 must also include native game haptics, distinct left/right effects, simultaneous

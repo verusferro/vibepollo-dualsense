@@ -2344,6 +2344,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND TARGET libinputtino)
         "${SUNSHINE_TEST_REPOSITORY_ROOT}"
         "${SUNSHINE_TEST_REPOSITORY_ROOT}/third-party/moonlight-common-c/src")
     add_test(NAME test_ds5_haptics COMMAND test_ds5_haptics)
+    add_executable(test_ds5_controls unit/platform/linux/test_ds5_controls.cpp)
+    target_include_directories(test_ds5_controls PRIVATE
+        "${SUNSHINE_TEST_REPOSITORY_ROOT}"
+        "${SUNSHINE_TEST_REPOSITORY_ROOT}/third-party/inputtino/include")
+    add_test(NAME test_ds5_controls COMMAND test_ds5_controls)
     foreach(profile ds4 ds5)
         add_executable(test_${profile}_usb unit/platform/linux/test_${profile}_usb.cpp)
         target_include_directories(test_${profile}_usb PRIVATE "${SUNSHINE_TEST_REPOSITORY_ROOT}/third-party/inputtino/include")

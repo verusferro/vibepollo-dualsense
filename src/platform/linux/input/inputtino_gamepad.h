@@ -36,5 +36,7 @@ namespace platf::gamepad {
 
   void battery(input_raw_t *raw, const gamepad_battery_t &battery);
 
+  void audio_status(input_raw_t *raw, const gamepad_audio_status_t &status);
+
   std::vector<supported_gamepad_t> &supported_gamepads(input_t *input);
 }  // namespace platf::gamepad

@@ -10,6 +10,7 @@
 
 // local includes
 #include "inputtino_common.h"
+#include "ds5_controls.h"
 #include "ds5_haptics.h"
 #include "inputtino_gamepad.h"
 #include "inputtino_seat.h"
@@ -247,6 +248,14 @@ namespace platf::gamepad {
               static_cast<void>(platf::raise_gamepad_feedback(*feedback_queue, gamepad_feedback_msg_t::make_adaptive_triggers(idx, trigger_effect.event_flags, trigger_effect.type_left, trigger_effect.type_right, trigger_effect.left, trigger_effect.right)));
             });
 
+            // Inputtino copies the callback on dispatch, so the tracker has to be shared.
+            (*ds5).set_on_controls([feedback_queue, idx = id.clientRelativeIndex, tracker = std::make_shared<ds5_controls_tracker>()](const inputtino::PS5Joypad::Controls &controls) {
+              const auto changes = tracker->update(controls);
+              if (changes.valid_mask) {
+                static_cast<void>(platf::raise_gamepad_feedback(*feedback_queue, gamepad_feedback_msg_t::make_dualsense_output(idx, changes)));
+              }
+            });
+
             // Activate the motion sensors (coalesced: one pending request per type)
             static_cast<void>(platf::raise_gamepad_feedback(*feedback_queue, gamepad_feedback_msg_t::make_motion_event_state(id.clientRelativeIndex, LI_MOTION_TYPE_ACCEL, 100)));
             static_cast<void>(platf::raise_gamepad_feedback(*feedback_queue, gamepad_feedback_msg_t::make_motion_event_state(id.clientRelativeIndex, LI_MOTION_TYPE_GYRO, 100)));
@@ -380,6 +389,18 @@ namespace platf::gamepad {
       if (battery.percentage != LI_BATTERY_PERCENTAGE_UNKNOWN) {
         std::get<inputtino::PS5Joypad>(*gamepad->joypad).set_battery(state, battery.percentage);
       }
+    }
+  }
+
+  void audio_status(input_raw_t *raw, const gamepad_audio_status_t &status) {
+    auto gamepad = raw->gamepads[status.id.globalIndex];
+    if (!gamepad) {
+      return;
+    }
+    if (auto *ds5 = std::get_if<inputtino::PS5Joypad>(gamepad->joypad.get())) {
+      ds5->set_audio_status(status.flags & dualsense_controls::audio_headphones_connected,
+                            status.flags & dualsense_controls::audio_headset_mic_connected,
+                            status.flags & dualsense_controls::audio_mic_muted);
     }
   }
 
