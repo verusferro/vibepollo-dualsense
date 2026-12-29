@@ -23,8 +23,8 @@
 	branch = main
 [submodule "third-party/inputtino"]
 	path = third-party/inputtino
-	url = https://github.com/Nonary/inputtino.git
-	branch = vibeshine
+	url = https://github.com/verusferro/inputtino.git
+	branch = main
 [submodule "third-party/libdisplaydevice"]
 	path = third-party/libdisplaydevice
 	url = https://github.com/Nonary/libdisplaydevice.git
